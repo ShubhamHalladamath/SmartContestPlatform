@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: smartContest
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/smart_contest}
+    username: ${SPRING_DATASOURCE_USERNAME:smart_contest_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:NewPassword123}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+
+judge0:
+  base-url: https://ce.judge0.com
+
+proctoring:
+  ai:
+    base-url: ${PROCTORING_AI_BASE_URL:http://127.0.0.1:8000}
+
+judge:
+  workers: 4
+  queue-capacity: 1000
+  poll-delay-ms: 1000
+  poll-timeout-ms: 30000

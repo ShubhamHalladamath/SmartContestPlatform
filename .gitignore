@@ -1,0 +1,76 @@
+# Local project storage
+/oa_proctoring_complete/majorProject/storage/
+/oa_proctoring_complete/majorProject/storage/proctoring/
+/oa_proctoring_complete/majorProject/Backend/smartContest/storage/
+/oa_proctoring_complete/majorProject/Backend/smartContest/storage/proctoring/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node / frontend
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+dist/
+build/
+.cache/
+.next/
+.nuxt/
+coverage/
+.vite/
+
+# Python / backend
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.pytype/
+
+# Java / Maven / Gradle
+target/
+out/
+*.class
+*.war
+*.ear
+
+# ML / downloaded model files
+*.pt
+*.onnx
+*.weights
+*.bin
+*.h5
+*.keras
+*.model
+
+# Archives / downloadable blobs
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.gz
+
+# Logs / temp files
+*.log
+logs/
+tmp/
+temp/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store

@@ -1,0 +1,9 @@
+.venv
+.git
+.DS_Store
+.pytest_cache
+majorProject
+__pycache__
+*.pyc
+*.pyo
+*.pyd

@@ -1,0 +1,3318 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+>
+
+<title>OA Proctoring</title>
+
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+
+body {
+
+    font-family:
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+
+    margin: 0;
+
+    padding: 20px;
+
+    background: #f3f4f6;
+
+    color: #111827;
+}
+
+
+main {
+
+    max-width: 1200px;
+
+    margin: auto;
+}
+
+
+.card {
+
+    background: white;
+
+    border: 1px solid #ddd;
+
+    border-radius: 14px;
+
+    padding: 18px;
+
+    margin-bottom: 18px;
+}
+
+
+.grid {
+
+    display: grid;
+
+    grid-template-columns: 1fr 1fr;
+
+    gap: 18px;
+}
+
+
+video {
+
+    width: 100%;
+
+    aspect-ratio: 16 / 10;
+
+    object-fit: cover;
+
+    background: #111;
+
+    border-radius: 10px;
+}
+
+
+button {
+
+    padding: 10px 15px;
+
+    border: 0;
+
+    border-radius: 9px;
+
+    background: #111827;
+
+    color: white;
+
+    cursor: pointer;
+
+    margin: 4px;
+}
+
+
+button:disabled {
+
+    opacity: 0.4;
+
+    cursor: not-allowed;
+}
+
+
+input {
+
+    padding: 10px;
+
+    width: 100%;
+
+    margin: 5px 0 10px;
+
+    border: 1px solid #ccc;
+
+    border-radius: 8px;
+}
+
+
+.status {
+
+    background: #eef2ff;
+
+    padding: 10px;
+
+    border-radius: 9px;
+
+    margin: 10px 0;
+}
+
+
+.small {
+
+    font-size: 13px;
+
+    color: #6b7280;
+}
+
+
+.hidden {
+
+    display: none;
+}
+
+
+#qr {
+
+    width: 240px;
+
+    min-height: 240px;
+
+    margin: 10px auto;
+
+    display: grid;
+
+    place-items: center;
+}
+
+
+#qr canvas,
+#qr img {
+
+    max-width: 100%;
+}
+
+
+.challenge {
+
+    font-size: 20px;
+
+    font-weight: 700;
+
+    text-align: center;
+
+    padding: 15px;
+
+    background: #f9fafb;
+
+    border-radius: 10px;
+}
+
+
+.progress {
+
+    font-size: 14px;
+
+    text-align: center;
+
+    margin: 10px;
+}
+
+
+.nav {
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: space-between;
+
+    gap: 10px;
+
+    padding: 12px;
+
+    background: #f9fafb;
+
+    border: 1px solid #e5e7eb;
+
+    border-radius: 10px;
+}
+
+
+.counter {
+
+    text-align: center;
+
+    font-weight: 700;
+}
+
+
+.time {
+
+    text-align: center;
+
+    font-size: 13px;
+
+    color: #6b7280;
+
+    margin-top: 3px;
+}
+
+
+.table-wrap {
+
+    overflow-x: auto;
+}
+
+
+table {
+
+    width: 100%;
+
+    border-collapse: collapse;
+}
+
+
+th,
+td {
+
+    padding: 10px;
+
+    border-bottom: 1px solid #e5e7eb;
+
+    text-align: left;
+
+    vertical-align: top;
+}
+
+
+th {
+
+    background: #f9fafb;
+}
+
+
+.badge {
+
+    display: inline-block;
+
+    padding: 4px 8px;
+
+    border-radius: 999px;
+
+    font-size: 12px;
+
+    font-weight: 700;
+}
+
+
+.green {
+
+    background: #dcfce7;
+
+    color: #166534;
+}
+
+
+.red {
+
+    background: #fee2e2;
+
+    color: #991b1b;
+}
+
+
+.yellow {
+
+    background: #fef3c7;
+
+    color: #92400e;
+}
+
+
+.no-result {
+
+    text-align: center;
+
+    padding: 25px;
+
+    color: #6b7280;
+}
+
+
+@media(max-width:800px) {
+
+    .grid {
+
+        grid-template-columns: 1fr;
+
+    }
+
+    body {
+
+        padding: 10px;
+
+    }
+
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<main>
+
+
+<h1>
+    OA Proctoring
+</h1>
+
+
+<p class="small">
+
+    Laptop enrollment + liveness +
+    5-second monitoring.
+
+    Phone joins through QR.
+
+</p>
+
+
+<!-- =========================================================
+     SETUP
+========================================================= -->
+
+<section
+    id="setup"
+    class="card"
+>
+
+    <h2>
+        Session
+    </h2>
+
+
+    <input
+        id="session"
+        autocomplete="off"
+    >
+
+
+    <button id="laptopBtn">
+        Start Laptop
+    </button>
+
+
+    <button id="phoneBtn">
+        Start Phone
+    </button>
+
+
+    <div
+        id="setupStatus"
+        class="status"
+    >
+        Waiting.
+    </div>
+
+</section>
+
+
+<!-- =========================================================
+     LAPTOP
+========================================================= -->
+
+<section
+    id="laptop"
+    class="hidden"
+>
+
+
+<div class="grid">
+
+
+    <!-- CAMERA -->
+
+    <div class="card">
+
+        <h2>
+            Laptop Camera
+        </h2>
+
+
+        <video
+            id="laptopVideo"
+            autoplay
+            muted
+            playsinline
+        ></video>
+
+
+        <div
+            id="laptopStatus"
+            class="status"
+        >
+            Camera not started.
+        </div>
+
+    </div>
+
+
+    <!-- QR -->
+
+    <div class="card">
+
+        <h2>
+            Phone QR
+        </h2>
+
+
+        <p class="small">
+
+            Scan this with the phone
+            after the laptop camera starts.
+
+        </p>
+
+
+        <div id="qr">
+            Generating...
+        </div>
+
+
+        <div
+            id="qrText"
+            class="small"
+        ></div>
+
+    </div>
+
+
+</div>
+
+
+<!-- =========================================================
+     ENROLLMENT / LIVENESS
+========================================================= -->
+
+<div
+    id="enrollmentCard"
+    class="card"
+>
+
+    <h2>
+        Enrollment & Liveness
+    </h2>
+
+
+    <div
+        id="challenge"
+        class="challenge"
+    >
+        Starting...
+    </div>
+
+
+    <div
+        id="progress"
+        class="progress"
+    >
+        0 / 2 blinks
+    </div>
+
+
+    <div
+        id="enrollStatus"
+        class="status"
+    >
+        Preparing...
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     RESULTS
+========================================================= -->
+
+<section
+    id="resultsCard"
+    class="card hidden"
+>
+
+
+<h2>
+    Proctoring Results
+</h2>
+
+
+<div class="nav">
+
+
+    <button
+        id="previousBtn"
+        disabled
+    >
+        ← Previous
+    </button>
+
+
+    <div>
+
+        <div
+            id="resultCounter"
+            class="counter"
+        >
+            No results
+        </div>
+
+
+        <div
+            id="resultTime"
+            class="time"
+        >
+            -
+        </div>
+
+    </div>
+
+
+    <button
+        id="nextBtn"
+        disabled
+    >
+        Next →
+    </button>
+
+
+</div>
+
+
+<h3>
+    Laptop
+</h3>
+
+
+<div
+    id="laptopTable"
+    class="table-wrap"
+>
+
+    <div class="no-result">
+        Waiting...
+    </div>
+
+</div>
+
+
+<h3>
+    Phone / Room
+</h3>
+
+
+<div
+    id="phoneTable"
+    class="table-wrap"
+>
+
+    <div class="no-result">
+        Waiting...
+    </div>
+
+</div>
+
+
+</section>
+
+
+</section>
+
+
+<!-- =========================================================
+     PHONE
+========================================================= -->
+
+<section
+    id="phone"
+    class="hidden"
+>
+
+
+<div class="card">
+
+
+<h2>
+    Phone Room Camera
+</h2>
+
+
+<video
+    id="phoneVideo"
+    autoplay
+    muted
+    playsinline
+></video>
+
+
+<div
+    id="phoneStatus"
+    class="status"
+>
+    Camera not started.
+</div>
+
+
+<div
+    id="selfieStatus"
+    class="status"
+>
+    Selfie check: not yet run.
+</div>
+
+
+<h3>
+    Latest Phone Result
+</h3>
+
+
+<div
+    id="phoneTableMobile"
+    class="table-wrap"
+>
+
+    <div class="no-result">
+        Waiting...
+    </div>
+
+</div>
+
+
+</div>
+
+
+</section>
+
+
+<canvas
+    id="canvas"
+    style="display:none"
+></canvas>
+
+
+</main>
+
+
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js">
+</script>
+
+
+<script>
+
+"use strict";
+
+
+/* =========================================================
+   CONFIG
+========================================================= */
+
+const API =
+    window.location.origin;
+
+
+const EVERY_MS =
+    5000;
+
+
+// One random selfie flip per window of this many phone ticks
+// (12 ticks * 5s = ~60s).
+const SELFIE_WINDOW_TICKS =
+    12;
+
+
+let laptopStream =
+    null;
+
+
+let phoneStream =
+    null;
+
+
+let phoneTickBusy =
+    false;
+
+
+let selfieWindowTickCount =
+    0;
+
+
+let selfieTriggerIndex =
+    randomSelfieIndex();
+
+
+let monitorTimer =
+    null;
+
+
+let pollTimer =
+    null;
+
+
+let history =
+    [];
+
+
+let currentIndex =
+    -1;
+
+
+let blinkCount =
+    0;
+
+
+let eyeWasClosed =
+    false;
+
+
+let headTurnConfirmed =
+    false;
+
+
+/* =========================================================
+   HELPERS
+========================================================= */
+
+function $(id) {
+
+    return document.getElementById(id);
+
+}
+
+
+function wait(ms) {
+
+    return new Promise(
+        resolve =>
+            setTimeout(
+                resolve,
+                ms
+            )
+    );
+
+}
+
+
+function sessionId() {
+
+    return $("session")
+        .value
+        .trim();
+
+}
+
+
+function setStatus(
+    id,
+    message
+) {
+
+    const element =
+        $(id);
+
+    if(element) {
+
+        element.textContent =
+            message;
+
+    }
+
+}
+
+
+/* =========================================================
+   CAMERA
+========================================================= */
+
+async function getCamera(
+    constraints
+) {
+
+    if(
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+    ) {
+
+        throw new Error(
+            "Camera API unavailable. Use HTTPS or localhost."
+        );
+
+    }
+
+
+    return navigator
+        .mediaDevices
+        .getUserMedia(
+            constraints
+        );
+
+}
+
+
+function waitForVideo(
+    video
+) {
+
+    return new Promise(
+        (resolve, reject) => {
+
+            let settled =
+                false;
+
+            const fail =
+                error => {
+
+                    if(settled) {
+
+                        return;
+
+                    }
+
+                    settled =
+                        true;
+
+                    clearTimeout(
+                        timeout
+                    );
+
+                    reject(error);
+
+                };
+
+
+            const startVideo =
+                async () => {
+
+                    if(settled) {
+
+                        return;
+
+                    }
+
+                    try {
+
+                        await video.play();
+
+                        if(
+                            "requestVideoFrameCallback" in video
+                        ) {
+
+                            await new Promise(
+                                frameResolve =>
+                                    video.requestVideoFrameCallback(
+                                        () =>
+                                            frameResolve()
+                                    )
+                            );
+
+                        } else {
+
+                            await wait(100);
+
+                        }
+
+
+                        if(!settled) {
+
+                            settled =
+                                true;
+
+                            clearTimeout(
+                                timeout
+                            );
+
+                            resolve();
+
+                        }
+
+                    } catch(error) {
+
+                        fail(error);
+
+                    }
+
+                };
+
+
+            const timeout =
+                setTimeout(
+                    () =>
+                        fail(
+                            new Error(
+                                "Camera video did not become ready."
+                            )
+                        ),
+                    10000
+                );
+
+
+            if(
+                video.readyState >= 2 &&
+                video.videoWidth > 0
+            ) {
+
+                startVideo();
+
+            } else {
+
+                video.onloadedmetadata =
+                    startVideo;
+
+            }
+
+        }
+    );
+
+}
+
+
+/* =========================================================
+   CAPTURE BLOB
+========================================================= */
+
+async function captureBlob(
+    video
+) {
+
+    if(
+        !video.videoWidth ||
+        !video.videoHeight
+    ) {
+
+        throw new Error(
+            "Video is not ready."
+        );
+
+    }
+
+
+    const canvas =
+        $("canvas");
+
+
+    const maxWidth =
+        960;
+
+
+    const scale =
+        Math.min(
+            1,
+            maxWidth /
+            video.videoWidth
+        );
+
+
+    canvas.width =
+        Math.round(
+            video.videoWidth *
+            scale
+        );
+
+
+    canvas.height =
+        Math.round(
+            video.videoHeight *
+            scale
+        );
+
+
+    const context =
+        canvas.getContext(
+            "2d"
+        );
+
+
+    context.drawImage(
+        video,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+
+    return new Promise(
+        (resolve, reject) => {
+
+            canvas.toBlob(
+                blob => {
+
+                    if(
+                        !(blob instanceof Blob) ||
+                        blob.size === 0
+                    ) {
+
+                        reject(
+                            new Error(
+                                "Could not create image Blob."
+                            )
+                        );
+
+                        return;
+
+                    }
+
+
+                    resolve(blob);
+
+                },
+                "image/jpeg",
+                0.78
+            );
+
+        }
+    );
+
+}
+
+
+/* =========================================================
+   POST FORM
+========================================================= */
+
+async function postForm(
+    path,
+    form
+) {
+
+    const response =
+        await fetch(
+            API + path,
+            {
+                method: "POST",
+                body: form
+            }
+        );
+
+
+    const text =
+        await response.text();
+
+
+    let data;
+
+
+    try {
+
+        data =
+            JSON.parse(text);
+
+    } catch {
+
+        throw new Error(
+            `Server returned ${response.status} instead of JSON: ${text.slice(0,300)}`
+        );
+
+    }
+
+
+    if(!response.ok) {
+
+        throw new Error(
+            data.detail ||
+            `HTTP ${response.status}`
+        );
+
+    }
+
+
+    return data;
+
+}
+
+
+/* =========================================================
+   QR
+========================================================= */
+
+function generateQR(
+    session
+) {
+
+    const url =
+        location.origin +
+        location.pathname +
+        "?mode=phone&session=" +
+        encodeURIComponent(
+            session
+        );
+
+
+    $("qr").innerHTML =
+        "";
+
+
+    new QRCode(
+        $("qr"),
+        {
+            text: url,
+            width: 220,
+            height: 220
+        }
+    );
+
+
+    $("qrText").textContent =
+        url;
+
+}
+
+
+/* =========================================================
+   ENROLL
+========================================================= */
+
+async function enroll(
+    session,
+    video
+) {
+
+    const maxAttempts =
+        5;
+
+    let lastError =
+        null;
+
+    setStatus(
+        "enrollStatus",
+        "Preparing initial reference face..."
+    );
+
+
+    await wait(500);
+
+
+    for(
+        let attempt = 1;
+        attempt <= maxAttempts;
+        attempt++
+    ) {
+
+        try {
+
+            setStatus(
+                "enrollStatus",
+                `Looking for one face (${attempt}/${maxAttempts})...`
+            );
+
+
+            const blob =
+                await captureBlob(
+                    video
+                );
+
+
+            const form =
+                new FormData();
+
+
+            form.append(
+                "session_id",
+                session
+            );
+
+
+            form.append(
+                "image_file",
+                blob,
+                "enrollment.jpg"
+            );
+
+
+            const result =
+                await postForm(
+                    "/api/v1/enroll",
+                    form
+                );
+
+
+            if(
+                result.face_embedding_stored
+            ) {
+
+                setStatus(
+                    "enrollStatus",
+                    "Reference face saved. Starting liveness..."
+                );
+
+
+                return result;
+
+            }
+
+
+            lastError =
+                new Error(
+                    result.face_info?.message ||
+                    "Could not create face reference."
+                );
+
+        } catch(error) {
+
+            lastError =
+                error;
+
+        }
+
+
+        if(
+            attempt < maxAttempts
+        ) {
+
+            await wait(700);
+
+        }
+
+    }
+
+
+    throw lastError ||
+        new Error(
+            "Could not create face reference."
+        );
+
+}
+
+
+/* =========================================================
+   CHALLENGE UI
+========================================================= */
+
+function renderChallenge() {
+
+
+    if(
+        headTurnConfirmed
+    ) {
+
+        $("challenge")
+            .textContent =
+            "✓ Liveness passed";
+
+
+        $("progress")
+            .textContent =
+            `Blinks: ${blinkCount}/2 • Head turn: confirmed`;
+
+
+        return;
+
+    }
+
+
+    if(
+        blinkCount < 2
+    ) {
+
+        $("challenge")
+            .textContent =
+            "Blink twice";
+
+
+        $("progress")
+            .textContent =
+            `Blinks: ${blinkCount}/2`;
+
+
+        return;
+
+    }
+
+
+    $("challenge")
+        .textContent =
+        "Turn your head left or right";
+
+
+    $("progress")
+        .textContent =
+        "Blinks: 2/2 • Head turn: waiting";
+
+}
+
+
+/* =========================================================
+   LIVENESS FRAME
+========================================================= */
+
+async function livenessFrame(
+    session,
+    video
+) {
+
+    const blob =
+        await captureBlob(
+            video
+        );
+
+
+    const form =
+        new FormData();
+
+
+    form.append(
+        "session_id",
+        session
+    );
+
+
+    form.append(
+        "tick_id",
+        "liveness-" +
+        Date.now()
+    );
+
+
+    form.append(
+        "laptop_frame",
+        blob,
+        "liveness.jpg"
+    );
+
+
+    const data =
+        await postForm(
+            "/api/v1/liveness/frame",
+            form
+        );
+
+
+    const live =
+        data.liveness;
+
+
+    if(
+        live.status === "ok"
+    ) {
+
+        /* ---------------------------------------------
+           CLOSED EYES
+        --------------------------------------------- */
+
+        if(
+            live.eye_closed &&
+            !eyeWasClosed
+        ) {
+
+            eyeWasClosed =
+                true;
+
+        }
+
+
+        /* ---------------------------------------------
+           OPEN AGAIN = BLINK
+        --------------------------------------------- */
+
+        if(
+            !live.eye_closed &&
+            eyeWasClosed
+        ) {
+
+            blinkCount++;
+
+            eyeWasClosed =
+                false;
+
+        }
+
+
+        /* ---------------------------------------------
+           HEAD TURN
+        --------------------------------------------- */
+
+        if(
+            blinkCount >= 2 &&
+            Math.abs(
+                live.yaw || 0
+            ) >= 15
+        ) {
+
+            headTurnConfirmed =
+                true;
+
+        }
+
+    }
+
+
+    renderChallenge();
+
+
+    return headTurnConfirmed;
+
+}
+
+
+/* =========================================================
+   COMPLETE LIVENESS ON SERVER
+========================================================= */
+
+async function completeLiveness(
+    session
+) {
+
+    const form =
+        new FormData();
+
+
+    form.append(
+        "session_id",
+        session
+    );
+
+
+    form.append(
+        "blink_count",
+        String(
+            blinkCount
+        )
+    );
+
+
+    form.append(
+        "head_turn_confirmed",
+        String(
+            headTurnConfirmed
+        )
+    );
+
+
+    const result =
+        await postForm(
+            "/api/v1/liveness/complete",
+            form
+        );
+
+
+    if(
+        !result.liveness ||
+        result.liveness.live !== true
+    ) {
+
+        throw new Error(
+            "Server did not confirm liveness."
+        );
+
+    }
+
+
+    return result;
+
+}
+
+
+/* =========================================================
+   RUN LIVENESS
+========================================================= */
+
+async function runLiveness(
+    session,
+    video
+) {
+
+    blinkCount =
+        0;
+
+
+    eyeWasClosed =
+        false;
+
+
+    headTurnConfirmed =
+        false;
+
+
+    renderChallenge();
+
+
+    const started =
+        Date.now();
+
+
+    while(
+        Date.now() - started <
+        120000
+    ) {
+
+        const passed =
+            await livenessFrame(
+                session,
+                video
+            );
+
+
+        if(passed) {
+
+            /*
+             * IMPORTANT:
+             *
+             * Tell the backend that the challenge
+             * has actually passed.
+             */
+
+            setStatus(
+                "enrollStatus",
+                "Challenge passed. Saving liveness..."
+            );
+
+
+            await completeLiveness(
+                session
+            );
+
+
+            setStatus(
+                "enrollStatus",
+                "LIVENESS PASSED. Starting monitoring..."
+            );
+
+
+            return;
+
+        }
+
+
+        await wait(
+            350
+        );
+
+    }
+
+
+    throw new Error(
+        "Liveness timed out. Please keep one face visible and repeat."
+    );
+
+}
+
+
+/* =========================================================
+   SEND MONITORING TICK
+========================================================= */
+
+async function sendTick(
+    session,
+    side,
+    video
+) {
+
+    const blob =
+        await captureBlob(
+            video
+        );
+
+
+    const form =
+        new FormData();
+
+
+    form.append(
+        "session_id",
+        session
+    );
+
+
+    form.append(
+        "tick_id",
+        `${side}-${Date.now()}`
+    );
+
+
+    form.append(
+        side === "laptop"
+            ? "laptop_frame"
+            : side === "phone_selfie"
+            ? "phone_selfie_frame"
+            : "phone_frame",
+        blob,
+        `${side}.jpg`
+    );
+
+
+    return postForm(
+        "/api/v1/tick",
+        form
+    );
+
+}
+
+
+/* =========================================================
+   LAPTOP TICK
+========================================================= */
+
+async function laptopTick(
+    session
+) {
+
+    try {
+
+        await sendTick(
+            session,
+            "laptop",
+            $("laptopVideo")
+        );
+
+
+        setStatus(
+            "laptopStatus",
+            "Last laptop upload: " +
+            new Date()
+                .toLocaleTimeString()
+        );
+
+
+    } catch(error) {
+
+        console.error(
+            error
+        );
+
+
+        setStatus(
+            "laptopStatus",
+            "Upload error: " +
+            error.message
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   START MONITORING
+========================================================= */
+
+async function startMonitoring(
+    session
+) {
+
+    $("resultsCard")
+        .classList
+        .remove("hidden");
+
+
+    await laptopTick(
+        session
+    );
+
+
+    monitorTimer =
+        setInterval(
+            () => {
+
+                laptopTick(
+                    session
+                );
+
+            },
+            EVERY_MS
+        );
+
+
+    pollResults(
+        session
+    );
+
+}
+
+
+/* =========================================================
+   START LAPTOP
+========================================================= */
+
+async function startLaptop() {
+
+    const session =
+        sessionId();
+
+
+    if(!session) {
+
+        alert(
+            "Enter a session ID."
+        );
+
+        return;
+
+    }
+
+
+    $("setup")
+        .classList
+        .add("hidden");
+
+
+    $("laptop")
+        .classList
+        .remove("hidden");
+
+
+    generateQR(
+        session
+    );
+
+
+    try {
+
+        setStatus(
+            "laptopStatus",
+            "Requesting webcam..."
+        );
+
+
+        laptopStream =
+            await getCamera(
+                {
+                    video: {
+                        facingMode: "user",
+
+                        width: {
+                            ideal: 1280
+                        },
+
+                        height: {
+                            ideal: 720
+                        }
+                    },
+
+                    audio: false
+                }
+            );
+
+
+        $("laptopVideo")
+            .srcObject =
+            laptopStream;
+
+
+        await waitForVideo(
+            $("laptopVideo")
+        );
+
+
+        setStatus(
+            "laptopStatus",
+            "Camera ON."
+        );
+
+
+        await enroll(
+            session,
+            $("laptopVideo")
+        );
+
+
+        await runLiveness(
+            session,
+            $("laptopVideo")
+        );
+
+
+        await startMonitoring(
+            session
+        );
+
+
+    } catch(error) {
+
+        console.error(
+            error
+        );
+
+
+        setStatus(
+            "enrollStatus",
+            "Setup failed: " +
+            error.message
+        );
+
+
+        setStatus(
+            "laptopStatus",
+            "Error: " +
+            error.message
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   PHONE
+========================================================= */
+
+async function startPhone() {
+
+    const session =
+        sessionId();
+
+
+    if(!session) {
+
+        alert(
+            "Missing session ID."
+        );
+
+        return;
+
+    }
+
+
+    $("setup")
+        .classList
+        .add("hidden");
+
+
+    $("phone")
+        .classList
+        .remove("hidden");
+
+
+    try {
+
+        setStatus(
+            "phoneStatus",
+            "Requesting rear camera..."
+        );
+
+
+        phoneStream =
+            await getCamera(
+                {
+                    video: {
+
+                        facingMode: {
+                            ideal:
+                                "environment"
+                        },
+
+                        width: {
+                            ideal: 1280
+                        },
+
+                        height: {
+                            ideal: 720
+                        }
+
+                    },
+
+                    audio: false
+                }
+            );
+
+
+        $("phoneVideo")
+            .srcObject =
+            phoneStream;
+
+
+        await waitForVideo(
+            $("phoneVideo")
+        );
+
+
+        setStatus(
+            "phoneStatus",
+            "Room camera ON. Sending every 5 seconds."
+        );
+
+
+        await phoneTick(
+            session
+        );
+
+
+        setInterval(
+            () => {
+
+                phoneTick(
+                    session
+                );
+
+            },
+            EVERY_MS
+        );
+
+
+    } catch(error) {
+
+        console.error(
+            error
+        );
+
+
+        setStatus(
+            "phoneStatus",
+            "Error: " +
+            error.message
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   PHONE TICK
+========================================================= */
+
+function randomSelfieIndex() {
+
+    return Math.floor(
+        Math.random() *
+        SELFIE_WINDOW_TICKS
+    );
+
+}
+
+
+async function phoneTick(
+    session
+) {
+
+    if(phoneTickBusy) {
+
+        return;
+
+    }
+
+
+    phoneTickBusy = true;
+
+
+    try {
+
+        const dueForSelfie =
+            selfieWindowTickCount ===
+            selfieTriggerIndex;
+
+
+        if(dueForSelfie) {
+
+            await selfieCheckTick(
+                session
+            );
+
+        } else {
+
+            const data =
+                await sendTick(
+                    session,
+                    "phone",
+                    $("phoneVideo")
+                );
+
+
+            if(
+                data.phone
+            ) {
+
+                $("phoneTableMobile")
+                    .innerHTML =
+                    renderPhone(
+                        data.phone
+                    );
+
+            }
+
+
+            setStatus(
+                "phoneStatus",
+                "Last upload: " +
+                new Date()
+                    .toLocaleTimeString()
+            );
+
+        }
+
+
+    } catch(error) {
+
+        console.error(
+            error
+        );
+
+
+        setStatus(
+            "phoneStatus",
+            "Upload error: " +
+            error.message
+        );
+
+    } finally {
+
+        selfieWindowTickCount =
+            selfieWindowTickCount + 1;
+
+
+        if(
+            selfieWindowTickCount >=
+            SELFIE_WINDOW_TICKS
+        ) {
+
+            selfieWindowTickCount = 0;
+
+            selfieTriggerIndex =
+                randomSelfieIndex();
+
+        }
+
+
+        phoneTickBusy = false;
+
+    }
+
+}
+
+
+/* =========================================================
+   SELFIE CHECK TICK
+   Flips the phone camera to the front (selfie) lens, takes
+   one photo evaluated only for person-count, then flips
+   back to the rear room camera.
+========================================================= */
+
+async function selfieCheckTick(
+    session
+) {
+
+    setStatus(
+        "selfieStatus",
+        "Selfie check: switching to front camera..."
+    );
+
+
+    let selfieStream = null;
+
+
+    try {
+
+        phoneStream
+            .getTracks()
+            .forEach(
+                track =>
+                    track.stop()
+            );
+
+
+        selfieStream =
+            await getCamera(
+                {
+                    video: {
+                        facingMode: "user",
+
+                        width: {
+                            ideal: 1280
+                        },
+
+                        height: {
+                            ideal: 720
+                        }
+                    },
+
+                    audio: false
+                }
+            );
+
+
+        $("phoneVideo")
+            .srcObject =
+            selfieStream;
+
+
+        await waitForVideo(
+            $("phoneVideo")
+        );
+
+
+        // Let exposure/focus settle before capturing.
+        await wait(400);
+
+
+        const data =
+            await sendTick(
+                session,
+                "phone_selfie",
+                $("phoneVideo")
+            );
+
+
+        if(
+            data.phone_selfie
+        ) {
+
+            renderSelfieStatus(
+                data.phone_selfie
+            );
+
+        }
+
+
+    } finally {
+
+        if(selfieStream) {
+
+            selfieStream
+                .getTracks()
+                .forEach(
+                    track =>
+                        track.stop()
+                );
+
+        }
+
+
+        setStatus(
+            "phoneStatus",
+            "Switching back to room camera..."
+        );
+
+
+        phoneStream =
+            await getCamera(
+                {
+                    video: {
+
+                        facingMode: {
+                            ideal:
+                                "environment"
+                        },
+
+                        width: {
+                            ideal: 1280
+                        },
+
+                        height: {
+                            ideal: 720
+                        }
+
+                    },
+
+                    audio: false
+                }
+            );
+
+
+        $("phoneVideo")
+            .srcObject =
+            phoneStream;
+
+
+        await waitForVideo(
+            $("phoneVideo")
+        );
+
+
+        setStatus(
+            "phoneStatus",
+            "Room camera ON."
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   RENDER SELFIE STATUS
+========================================================= */
+
+function renderSelfieStatus(
+    data
+) {
+
+    const time =
+        new Date()
+            .toLocaleTimeString();
+
+
+    if(
+        data.status !==
+        "ok"
+    ) {
+
+        setStatus(
+            "selfieStatus",
+            `Selfie check @ ${time}: unavailable`
+        );
+
+        return;
+
+    }
+
+
+    const count =
+        data.face_count;
+
+
+    if(count === 1) {
+
+        setStatus(
+            "selfieStatus",
+            `Selfie check @ ${time}: 1 person - OK`
+        );
+
+    } else {
+
+        setStatus(
+            "selfieStatus",
+            `Selfie check @ ${time}: ${count} people detected - CHECK`
+        );
+
+    }
+
+}
+
+
+
+/* =========================================================
+   BADGE
+========================================================= */
+
+function badge(
+    value
+) {
+
+    if(value === true) {
+
+        return `
+            <span class="badge green">
+                PASS
+            </span>
+        `;
+
+    }
+
+
+    if(value === false) {
+
+        return `
+            <span class="badge red">
+                NO
+            </span>
+        `;
+
+    }
+
+
+    return `
+        <span class="badge yellow">
+            N/A
+        </span>
+    `;
+
+}
+
+
+/* =========================================================
+   NUMBER
+========================================================= */
+
+function num(
+    value
+) {
+
+    if(
+        value === null ||
+        value === undefined
+    ) {
+
+        return "N/A";
+
+    }
+
+
+    if(
+        typeof value === "number"
+    ) {
+
+        return value.toFixed(2);
+
+    }
+
+
+    return String(
+        value
+    );
+
+}
+
+
+/* =========================================================
+   LAPTOP TABLE
+========================================================= */
+
+function renderLaptop(
+    data
+) {
+
+    if(!data) {
+
+        return `
+            <div class="no-result">
+                No laptop data.
+            </div>
+        `;
+
+    }
+
+
+    const f =
+        data.face_match || {};
+
+
+    const l =
+        data.liveness || {};
+
+
+    const fc =
+        data.face_count || {};
+
+
+    const h =
+        data.head_position || {};
+
+
+    const d =
+        data.device_detection || {};
+
+
+    return `
+
+<table>
+
+<thead>
+
+<tr>
+
+<th>
+Feature
+</th>
+
+<th>
+Result
+</th>
+
+<th>
+Detail
+</th>
+
+</tr>
+
+</thead>
+
+
+<tbody>
+
+
+<tr>
+
+<td>
+Face Match
+</td>
+
+<td>
+${badge(
+    f.matched
+)}
+</td>
+
+<td>
+
+Similarity:
+${num(
+    f.similarity
+)}
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Liveness
+</td>
+
+<td>
+${badge(
+    l.live
+)}
+</td>
+
+<td>
+
+${l.message || l.status || "N/A"}
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Face Count
+</td>
+
+<td>
+
+${num(
+    fc.face_count
+)}
+
+</td>
+
+<td>
+
+${
+    fc.single_face === true
+        ? "Exactly one face"
+        : "Check"
+}
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Head Position
+</td>
+
+<td>
+
+${
+    h.looking_away === true
+
+        ? `
+            <span class="badge red">
+                Looking Away
+            </span>
+          `
+
+        : h.looking_away === false
+
+        ? `
+            <span class="badge green">
+                Normal
+            </span>
+          `
+
+        : `
+            <span class="badge yellow">
+                N/A
+            </span>
+          `
+}
+
+</td>
+
+<td>
+
+Yaw:
+${num(
+    h.yaw
+)}°
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Mobile Phone
+</td>
+
+<td>
+
+${num(
+    d.cell_phone_count
+)}
+
+</td>
+
+<td>
+YOLO detection
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Laptop
+</td>
+
+<td>
+
+${num(
+    d.laptop_count
+)}
+
+</td>
+
+<td>
+YOLO detection
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Electronics Check
+</td>
+
+<td>
+
+${
+    d.electronics_violation === true
+
+        ? `
+            <span class="badge red">
+                Device Detected
+            </span>
+          `
+
+        : d.electronics_violation === false
+
+        ? `
+            <span class="badge green">
+                Clear
+            </span>
+          `
+
+        : `
+            <span class="badge yellow">
+                N/A
+            </span>
+          `
+}
+
+</td>
+
+<td>
+No devices should be visible to the laptop camera
+</td>
+
+</tr>
+
+
+</tbody>
+
+</table>
+
+`;
+
+}
+
+
+/* =========================================================
+   PHONE TABLE
+========================================================= */
+
+function renderPhone(
+    data
+) {
+
+    if(!data) {
+
+        return `
+            <div class="no-result">
+                No phone data.
+            </div>
+        `;
+
+    }
+
+
+    const o =
+        data.occupant_count || {};
+
+
+    const d =
+        data.device_detection || {};
+
+
+    const p =
+        data.posture || {};
+
+
+    const h =
+        data.head_position || {};
+
+
+    const t =
+        data.typing_writing || {};
+
+
+    return `
+
+<table>
+
+<thead>
+
+<tr>
+
+<th>
+Feature
+</th>
+
+<th>
+Result
+</th>
+
+<th>
+Detail
+</th>
+
+</tr>
+
+</thead>
+
+
+<tbody>
+
+
+<tr>
+
+<td>
+Occupants
+</td>
+
+<td>
+
+${num(
+    o.occupant_count
+)}
+
+</td>
+
+<td>
+
+${
+    o.single_occupant === true
+
+        ? `
+            <span class="badge green">
+                One person
+            </span>
+          `
+
+        : `
+            <span class="badge red">
+                Check
+            </span>
+          `
+}
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Mobile Phones
+</td>
+
+<td>
+
+${num(
+    d.cell_phone_count
+)}
+
+</td>
+
+<td>
+YOLO detection
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Laptops
+</td>
+
+<td>
+
+${num(
+    d.laptop_count
+)}
+
+${
+    d.laptop_visible === true
+
+        ? `
+            <span class="badge green">
+                OK
+            </span>
+          `
+
+        : d.multiple_laptops === true
+
+        ? `
+            <span class="badge red">
+                Multiple
+            </span>
+          `
+
+        : d.laptop_visible === false
+
+        ? `
+            <span class="badge red">
+                None Visible
+            </span>
+          `
+
+        : `
+            <span class="badge yellow">
+                N/A
+            </span>
+          `
+}
+
+</td>
+
+<td>
+Exactly one laptop expected in room view
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Posture
+</td>
+
+<td>
+
+${p.posture || "N/A"}
+
+</td>
+
+<td>
+
+Knee angle:
+${num(
+    p.knee_angle
+)}°
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Head Position
+</td>
+
+<td>
+
+${
+    h.looking_away === true
+
+        ? `
+            <span class="badge red">
+                Looking Away
+            </span>
+          `
+
+        : h.looking_away === false
+
+        ? `
+            <span class="badge green">
+                Normal
+            </span>
+          `
+
+        : `
+            <span class="badge yellow">
+                N/A
+            </span>
+          `
+}
+
+</td>
+
+<td>
+
+Yaw:
+${num(
+    h.yaw
+)}°
+
+</td>
+
+</tr>
+
+
+<tr>
+
+<td>
+Typing / Writing
+</td>
+
+<td>
+
+${
+    t.typing_or_writing === true
+        ? "Detected"
+        : t.typing_or_writing === false
+        ? "Not detected"
+        : "N/A"
+}
+
+</td>
+
+<td>
+
+${t.status || ""}
+
+</td>
+
+</tr>
+
+
+</tbody>
+
+</table>
+
+`;
+
+}
+
+
+/* =========================================================
+   SELFIE CHECK TABLE
+========================================================= */
+
+function renderSelfieHistory(
+    data
+) {
+
+    if(!data) {
+
+        return `
+            <div class="no-result">
+                No selfie data.
+            </div>
+        `;
+
+    }
+
+
+    return `
+
+<table>
+
+<thead>
+
+<tr>
+
+<th>
+Feature
+</th>
+
+<th>
+Result
+</th>
+
+<th>
+Detail
+</th>
+
+</tr>
+
+</thead>
+
+
+<tbody>
+
+
+<tr>
+
+<td>
+Selfie Person Count
+</td>
+
+<td>
+
+${num(
+    data.face_count
+)}
+
+</td>
+
+<td>
+
+${
+    data.face_count === 1
+
+        ? `
+            <span class="badge green">
+                One person
+            </span>
+          `
+
+        : `
+            <span class="badge red">
+                Check
+            </span>
+          `
+}
+
+</td>
+
+</tr>
+
+
+</tbody>
+
+</table>
+
+`;
+
+}
+
+
+/* =========================================================
+   RENDER CURRENT RESULT
+========================================================= */
+
+function renderCurrent() {
+
+    if(
+        !history.length ||
+        currentIndex < 0
+    ) {
+
+        $("resultCounter")
+            .textContent =
+            "No results";
+
+
+        $("resultTime")
+            .textContent =
+            "-";
+
+
+        $("laptopTable")
+            .innerHTML =
+            `
+                <div class="no-result">
+                    Waiting...
+                </div>
+            `;
+
+
+        $("phoneTable")
+            .innerHTML =
+            `
+                <div class="no-result">
+                    Waiting...
+                </div>
+            `;
+
+
+        $("previousBtn")
+            .disabled =
+            true;
+
+
+        $("nextBtn")
+            .disabled =
+            true;
+
+
+        return;
+
+    }
+
+
+    const item =
+        history[
+            currentIndex
+        ];
+
+
+    $("resultCounter")
+        .textContent =
+        `Result ${
+            currentIndex + 1
+        } of ${
+            history.length
+        }`;
+
+
+    $("resultTime")
+        .textContent =
+
+        item.created_at
+
+            ? new Date(
+                item.created_at
+              ).toLocaleString()
+
+            : "Unknown time";
+
+
+    if(
+        item.source ===
+        "laptop"
+    ) {
+
+        $("laptopTable")
+            .innerHTML =
+            renderLaptop(
+                item.result
+            );
+
+    }
+
+
+    if(
+        item.source ===
+        "phone"
+    ) {
+
+        $("phoneTable")
+            .innerHTML =
+            renderPhone(
+                item.result
+            );
+
+    }
+
+
+    if(
+        item.source ===
+        "phone_selfie"
+    ) {
+
+        $("phoneTable")
+            .innerHTML =
+            renderSelfieHistory(
+                item.result
+            );
+
+    }
+
+
+    $("previousBtn")
+        .disabled =
+        currentIndex <= 0;
+
+
+    $("nextBtn")
+        .disabled =
+        currentIndex >=
+        history.length - 1;
+
+}
+
+
+/* =========================================================
+   POLL RESULTS
+========================================================= */
+
+async function pollResults(
+    session
+) {
+
+    try {
+
+        const response =
+            await fetch(
+                API +
+                "/api/v1/results/" +
+                encodeURIComponent(
+                    session
+                )
+            );
+
+
+        const data =
+            await response.json();
+
+
+        const newHistory =
+            data.results || [];
+
+
+        const wasNewest =
+            currentIndex === -1 ||
+            currentIndex >=
+            history.length - 1;
+
+
+        history =
+            newHistory;
+
+
+        if(
+            wasNewest
+        ) {
+
+            currentIndex =
+                history.length - 1;
+
+        }
+
+
+        if(
+            currentIndex >=
+            history.length
+        ) {
+
+            currentIndex =
+                history.length - 1;
+
+        }
+
+
+        renderCurrent();
+
+
+    } catch(error) {
+
+        console.error(
+            "Result polling error:",
+            error
+        );
+
+    }
+
+
+    pollTimer =
+        setTimeout(
+            () => {
+
+                pollResults(
+                    session
+                );
+
+            },
+            2000
+        );
+
+}
+
+
+/* =========================================================
+   NAVIGATION
+========================================================= */
+
+$("previousBtn")
+    .onclick =
+    () => {
+
+        if(
+            currentIndex > 0
+        ) {
+
+            currentIndex--;
+
+            renderCurrent();
+
+        }
+
+    };
+
+
+$("nextBtn")
+    .onclick =
+    () => {
+
+        if(
+            currentIndex <
+            history.length - 1
+        ) {
+
+            currentIndex++;
+
+            renderCurrent();
+
+        }
+
+    };
+
+
+/* =========================================================
+   BUTTONS
+========================================================= */
+
+$("laptopBtn")
+    .onclick =
+    startLaptop;
+
+
+$("phoneBtn")
+    .onclick =
+    startPhone;
+
+
+/* =========================================================
+   DEFAULT SESSION
+========================================================= */
+
+const params =
+    new URLSearchParams(
+        window.location.search
+    );
+
+
+$("session").value =
+
+    params.get(
+        "session"
+    )
+
+    ||
+
+    "test-" +
+    Math.random()
+        .toString(36)
+        .slice(2,10);
+
+
+/* =========================================================
+   PHONE QR MODE
+========================================================= */
+
+if(
+    params.get("mode") ===
+    "phone"
+    &&
+    params.get("session")
+) {
+
+    window.addEventListener(
+        "load",
+        () => {
+
+            setTimeout(
+                startPhone,
+                300
+            );
+
+        }
+    );
+
+}
+
+</script>
+
+</body>
+
+</html>

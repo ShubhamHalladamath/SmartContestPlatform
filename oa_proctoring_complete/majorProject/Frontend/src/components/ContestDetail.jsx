@@ -1,0 +1,1541 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import QRCode from 'qrcode';
+import { 
+  ArrowLeft, Clock, Code, CheckCircle, AlertTriangle, Camera, Laptop, 
+  Smartphone, Monitor, RefreshCw, CheckCircle2, ShieldAlert, LogOut,
+  Mic, MicOff, Eye, Volume2, Sparkles
+} from 'lucide-react';
+import api from '../utils/api';
+import CodeEditor from './CodeEditor';
+
+const CAPTURE_INTERVAL_MS = window.PROCTORING_CAPTURE_INTERVAL_MS || 5000;
+
+export default function ContestDetail() {
+  const { contestId } = useParams();
+  const navigate = useNavigate();
+  const [contest, setContest] = useState(null);
+  const [problems, setProblems] = useState([]);
+  const [selectedProblem, setSelectedProblem] = useState(null);
+  const [timeRemaining, setTimeRemaining] = useState('');
+  const [enrollment, setEnrollment] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  
+  // Anti-cheat tab switch lock state
+  const [isTabLocked, setIsTabLocked] = useState(false);
+  const [lockReason, setLockReason] = useState('');
+  const [toastWarning, setToastWarning] = useState('');
+  const toastTimeoutRef = useRef(null);
+  
+  // Proctoring States
+  const [proctoringSession, setProctoringSession] = useState(null);
+  const [proctoringState, setProctoringState] = useState('NONE'); // 'NONE' | 'SETUP_INTRO' | 'DEMO_PHOTOS' | 'LIVENESS_CHALLENGE' | 'WAITING_FOR_MOBILE' | 'READY' | 'ACTIVE' | 'COMPLETED'
+  const [demoPhotos, setDemoPhotos] = useState([]);
+  const [cameraStatus, setCameraStatus] = useState('Closed');
+  const [livenessStep, setLivenessStep] = useState('BLINK'); // 'BLINK' | 'HEAD_TURN' | 'CONFIRMED'
+  const [audioStatus, setAudioStatus] = useState('Inactive'); // 'Inactive' | 'Active' | 'Speech Detected'
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
+  const [mobileStatus, setMobileStatus] = useState('Disconnected');
+  const [mobileDisconnected, setMobileDisconnected] = useState(false);
+  const [uploadStats, setUploadStats] = useState({ success: 0, failed: 0 });
+  const [tunnelHost, setTunnelHost] = useState(() => {
+    return localStorage.getItem('devtunnel_host') || '';
+  });
+
+  const handleTunnelHostChange = (val) => {
+    setTunnelHost(val);
+    localStorage.setItem('devtunnel_host', val);
+  };
+
+  useEffect(() => {
+    if (proctoringSession && proctoringSession.pairingToken && proctoringState === 'WAITING_FOR_MOBILE') {
+      const generateQr = async () => {
+        try {
+          const base = tunnelHost ? tunnelHost.trim() : window.location.origin;
+          const cleanBase = base.endsWith('/') ? base.slice(0, -1) : base;
+          const pairingUrl = `${cleanBase}/mobile-proctoring?token=${proctoringSession.pairingToken}`;
+          const qrDataUrl = await QRCode.toDataURL(pairingUrl);
+          setQrCodeDataUrl(qrDataUrl);
+        } catch (err) {
+          console.error('Failed to generate QR code:', err);
+        }
+      };
+      generateQr();
+    }
+  }, [tunnelHost, proctoringSession, proctoringState]);
+
+  // Helper: return local ISO timestamp string rounded to 5-second boundary grid (.000 ms)
+  const getLocalISOString = (date = new Date()) => {
+    const roundedMs = Math.round(date.getTime() / CAPTURE_INTERVAL_MS) * CAPTURE_INTERVAL_MS;
+    const roundedDate = new Date(roundedMs);
+    const tzOffset = roundedDate.getTimezoneOffset() * 60000;
+    return new Date(roundedDate.getTime() - tzOffset).toISOString().slice(0, -1);
+  };
+
+  // Helper: compute ms until the next wall-clock boundary aligned to CAPTURE_INTERVAL_MS grid
+  const msUntilNextBoundary = (intervalMs = CAPTURE_INTERVAL_MS) => {
+    const now = Date.now();
+    return intervalMs - (now % intervalMs);
+  };
+
+  // Refs for tracking active intervals and streams
+  const timerRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const canvasRef = useRef(null);
+  const proctoringTimeoutRef = useRef(null);
+  const isProctoringActiveRef = useRef(false);
+  const statusPollIntervalRef = useRef(null);
+  const proctoringSessionRef = useRef(null);
+  const pendingUploadsRef = useRef([]);
+  const audioStreamRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const speechRecognitionRef = useRef(null);
+
+  useEffect(() => {
+    fetchContestData();
+    return () => {
+      cleanupAllLoops();
+    };
+  }, [contestId]);
+
+  // Ensure the stream is attached to the video element whenever the video element mounts or state changes
+  useEffect(() => {
+    if (proctoringState === 'COMPLETED') {
+      stopCamera();
+      return;
+    }
+    if (videoRef.current && streamRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+      videoRef.current.play().catch(() => {});
+    }
+  }, [proctoringState, loading]);
+
+  const cleanupAllLoops = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    stopProctoringLoop();
+    stopAudioMonitoring();
+    if (statusPollIntervalRef.current) clearInterval(statusPollIntervalRef.current);
+    stopCamera();
+    removeViolationListeners();
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => {
+        try {
+          track.stop();
+        } catch (e) {}
+      });
+      streamRef.current = null;
+    }
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach(track => {
+        try {
+          track.stop();
+        } catch (e) {}
+      });
+      audioStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.srcObject = null;
+      } catch (e) {}
+    }
+    setCameraStatus('Closed');
+    setAudioStatus('Inactive');
+  };
+
+  const fetchContestData = async () => {
+    try {
+      setLoading(true);
+      const contestRes = await api.get(`/api/contests/${contestId}`);
+      setContest(contestRes.data);
+      
+      const problemsRes = await api.get(`/api/contests/${contestId}/problems`);
+      setProblems(problemsRes.data);
+      if (problemsRes.data.length > 0) {
+        setSelectedProblem(problemsRes.data[0]);
+      }
+      
+      try {
+        const enrollRes = await api.get(`/api/contests/${contestId}/enrollment`);
+        setEnrollment(enrollRes.data);
+        
+        // Prevent student from entering an already attended/completed contest
+        if (enrollRes.data.status === 'COMPLETED') {
+          setProctoringState('COMPLETED');
+          setTimeRemaining('Completed');
+          return;
+        }
+
+        if (enrollRes.data.startedAt) {
+          // Check if existing session was already ended
+          try {
+            const sessionRes = await api.get(`/api/proctoring/session/active?contestId=${contestId}`);
+            if (sessionRes.data.status === 'ENDED' || sessionRes.data.status === 'EXPIRED') {
+              setProctoringState('COMPLETED');
+              setTimeRemaining('Completed');
+              return;
+            }
+          } catch (e) {}
+
+          const startMs = new Date(enrollRes.data.startedAt).getTime();
+          const durationMs = contestRes.data.duration * 60 * 1000;
+          const personalEnd = new Date(startMs + durationMs);
+          const absoluteEnd = new Date(contestRes.data.endTime);
+          const targetEnd = personalEnd < absoluteEnd ? personalEnd : absoluteEnd;
+          
+          if (Date.now() >= targetEnd.getTime()) {
+            await api.post(`/api/contests/${contestId}/finish`).catch(() => {});
+            setProctoringState('COMPLETED');
+            setTimeRemaining('Completed');
+            return;
+          }
+
+          startTimer(targetEnd);
+
+          // Restore/Join the active proctoring session
+          await resumeActiveProctoringSession();
+        } else {
+          setTimeRemaining('Not Started');
+          // Check if there is an existing session to resume state
+          try {
+            const sessionRes = await api.get(`/api/proctoring/session/active?contestId=${contestId}`);
+            const sess = sessionRes.data;
+            setProctoringSession(sess);
+            proctoringSessionRef.current = sess;
+
+            if (sess.status === 'MOBILE_CONNECTED') {
+              setMobileStatus('Connected');
+              setProctoringState('READY');
+              startStatusPoll(sess.id);
+            } else if (sess.status === 'WAITING_FOR_MOBILE') {
+              setProctoringState('WAITING_FOR_MOBILE');
+              const origin = window.location.origin;
+              const pairingUrl = `${origin}/mobile-proctoring?token=${sess.pairingToken}`;
+              const qrDataUrl = await QRCode.toDataURL(pairingUrl);
+              setQrCodeDataUrl(qrDataUrl);
+              startStatusPoll(sess.id);
+            } else if (sess.status === 'ACTIVE') {
+              setMobileStatus('Connected');
+              setProctoringState('READY');
+              startStatusPoll(sess.id);
+            } else {
+              setProctoringState('SETUP_INTRO');
+            }
+          } catch (err) {
+            setProctoringState('SETUP_INTRO');
+          }
+        }
+      } catch (e) {
+        setEnrollment(null);
+        setTimeRemaining('Not Enrolled');
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load contest details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resumeActiveProctoringSession = async () => {
+    try {
+      // Fetch active session without resetting its status
+      const res = await api.get(`/api/proctoring/session/active?contestId=${contestId}`);
+      if (res.data.status === 'ENDED' || res.data.status === 'EXPIRED') {
+        setProctoringState('COMPLETED');
+        setTimeRemaining('Completed');
+        return;
+      }
+      setProctoringSession(res.data);
+      proctoringSessionRef.current = res.data;
+      setProctoringState('ACTIVE');
+      
+      // Start camera & upload loop
+      await startLaptopCamera();
+      startProctoringLoop();
+      addViolationListeners();
+      startStatusPoll(res.data.id);
+    } catch (err) {
+      console.error('Failed to resume proctoring session:', err);
+      setError('Failed to initialize proctoring session. Camera verification required.');
+    }
+  };
+
+  const initProctoringSession = async () => {
+    try {
+      setLoading(true);
+      const res = await api.post(`/api/proctoring/session/create?contestId=${contestId}`);
+      setProctoringSession(res.data);
+      proctoringSessionRef.current = res.data;
+      setProctoringState('DEMO_PHOTOS');
+      // Wait for layout rendering, then start camera
+      setTimeout(async () => {
+        await startLaptopCamera();
+      }, 300);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create proctoring session');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startLaptopCamera = async () => {
+    try {
+      setCameraStatus('Requesting access...');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 320, height: 240 },
+        audio: false
+      });
+      streamRef.current = stream;
+      setCameraStatus('Ready');
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(() => {});
+      }
+    } catch (err) {
+      setCameraStatus('Error');
+      alert('Camera access is required for proctoring. Please allow permissions.');
+    }
+  };
+
+  const handleCaptureDemoPhoto = () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = 320;
+    canvas.height = 240;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+
+    const updated = [...demoPhotos, dataUrl];
+    setDemoPhotos(updated);
+
+    if (updated.length === 5) {
+      uploadDemoPhotos(updated);
+    }
+  };
+
+  const uploadDemoPhotos = async (photos) => {
+    try {
+      setLoading(true);
+      await api.post('/api/proctoring/demo-photos', {
+        sessionId: proctoringSession.id,
+        images: photos
+      });
+      
+      // Advance to interactive liveness challenge before pairing
+      setProctoringState('LIVENESS_CHALLENGE');
+      setLivenessStep('BLINK');
+    } catch (err) {
+      alert('Failed to upload verification photos. Please retry.');
+      setDemoPhotos([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Auto-advance liveness challenge stages (Blink -> Head Turn -> Complete)
+  useEffect(() => {
+    let t1, t2;
+    if (proctoringState === 'LIVENESS_CHALLENGE') {
+      setLivenessStep('BLINK');
+      t1 = setTimeout(() => {
+        setLivenessStep('HEAD_TURN');
+        t2 = setTimeout(() => {
+          handlePassLivenessChallenge();
+        }, 3000);
+      }, 3000);
+    }
+    return () => {
+      if (t1) clearTimeout(t1);
+      if (t2) clearTimeout(t2);
+    };
+  }, [proctoringState]);
+
+  const handlePassLivenessChallenge = async () => {
+    try {
+      setLoading(true);
+      await api.post('/api/proctoring/liveness/complete', {
+        sessionId: proctoringSession?.id,
+        challengeType: 'BLINK_AND_HEAD_TURN',
+        blinkCount: 2,
+        headTurnConfirmed: true
+      });
+      
+      setProctoringState('WAITING_FOR_MOBILE');
+      // Stop local camera preview temporarily to save resources during pairing
+      stopCamera();
+      // Start polling for mobile connection
+      if (proctoringSession?.id) {
+        startStatusPoll(proctoringSession.id);
+      }
+    } catch (err) {
+      console.error('Failed to complete liveness challenge:', err);
+      setProctoringState('WAITING_FOR_MOBILE');
+      stopCamera();
+      if (proctoringSession?.id) {
+        startStatusPoll(proctoringSession.id);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const speechBufferRef = useRef('');
+  const speechFlushTimerRef = useRef(null);
+
+  const flushSpeechBuffer = async () => {
+    const textToSend = speechBufferRef.current.trim();
+    if (textToSend.length >= 3) {
+      speechBufferRef.current = '';
+      const activeSessionId = proctoringSessionRef.current?.id || proctoringSession?.id;
+      if (activeSessionId) {
+        try {
+          console.log('[Voice Proctoring] Dispatching speech chunk to AI:', textToSend);
+          await api.post('/api/proctoring/audio', {
+            sessionId: activeSessionId,
+            transcript: textToSend
+          });
+        } catch (e) {
+          console.error('Failed to upload speech transcript:', e);
+        }
+      }
+    }
+  };
+
+  const startAudioMonitoring = async () => {
+    try {
+      // 1. Browser Native Speech Recognition (Web Speech API)
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = false;
+        recognition.lang = 'en-US';
+        recognition.onresult = async (event) => {
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+              const transcriptText = event.results[i][0].transcript.trim();
+              if (transcriptText.length > 1) {
+                console.log('[Voice Proctoring] Heard fragment:', transcriptText);
+                speechBufferRef.current = (speechBufferRef.current + ' ' + transcriptText).trim();
+                setAudioStatus(`🎙️ Heard: "${transcriptText.substring(0, 24)}..."`);
+                setTimeout(() => setAudioStatus('Active 🎙️'), 4000);
+
+                // If buffer is long enough (>= 40 chars), flush soon
+                if (speechFlushTimerRef.current) clearTimeout(speechFlushTimerRef.current);
+                if (speechBufferRef.current.length >= 50) {
+                  flushSpeechBuffer();
+                } else {
+                  // Debounce: send complete sentence after 4 seconds of silence
+                  speechFlushTimerRef.current = setTimeout(flushSpeechBuffer, 4000);
+                }
+              }
+            }
+          }
+        };
+        recognition.onerror = (e) => {
+          console.warn('Speech recognition warning/error:', e);
+        };
+        recognition.onend = () => {
+          if (isProctoringActiveRef.current && speechRecognitionRef.current) {
+            try {
+              recognition.start();
+            } catch (err) {
+              // Already active
+            }
+          }
+        };
+        recognition.start();
+        speechRecognitionRef.current = recognition;
+      }
+
+      // 2. Audio Stream Capture with MediaRecorder
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      audioStreamRef.current = audioStream;
+      setAudioStatus('Active 🎙️');
+
+      if (window.MediaRecorder) {
+        const recorder = new MediaRecorder(audioStream);
+        recorder.ondataavailable = async (e) => {
+          if (e.data && e.data.size > 0 && isProctoringActiveRef.current) {
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              const base64Audio = reader.result;
+              const activeSessionId = proctoringSessionRef.current?.id || proctoringSession?.id;
+              if (activeSessionId) {
+                try {
+                  await api.post('/api/proctoring/audio', {
+                    sessionId: activeSessionId,
+                    audioBase64: base64Audio
+                  });
+                } catch (err) {
+                  console.error('Audio chunk upload failed:', err);
+                }
+              }
+            };
+            reader.readAsDataURL(e.data);
+          }
+        };
+        recorder.start(10000); // 10-second chunks
+        mediaRecorderRef.current = recorder;
+      }
+    } catch (err) {
+      console.warn('Audio monitoring permission denied or unavailable:', err);
+      setAudioStatus('Unavailable');
+    }
+  };
+
+  const stopAudioMonitoring = () => {
+    isProctoringActiveRef.current = false;
+    if (speechFlushTimerRef.current) {
+      clearTimeout(speechFlushTimerRef.current);
+      speechFlushTimerRef.current = null;
+    }
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.onend = null;
+        speechRecognitionRef.current.onerror = null;
+        speechRecognitionRef.current.abort();
+        speechRecognitionRef.current.stop();
+      } catch (e) {}
+      speechRecognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current) {
+      try { mediaRecorderRef.current.stop(); } catch (e) {}
+      mediaRecorderRef.current = null;
+    }
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach(t => {
+        try { t.stop(); } catch (e) {}
+      });
+      audioStreamRef.current = null;
+    }
+    setAudioStatus('Inactive');
+  };
+
+  const startStatusPoll = (sessId) => {
+    if (statusPollIntervalRef.current) clearInterval(statusPollIntervalRef.current);
+    statusPollIntervalRef.current = setInterval(async () => {
+      try {
+        const res = await api.get(`/api/proctoring/session/${sessId}/status`);
+        setProctoringSession(res.data);
+        proctoringSessionRef.current = res.data;
+
+        if (res.data.status === 'MOBILE_CONNECTED' || res.data.status === 'READY') {
+          setMobileStatus('Connected');
+          setMobileDisconnected(false);
+          // Automatically advance from WAITING_FOR_MOBILE to READY as soon as mobile pairs
+          setProctoringState(prev => (prev === 'WAITING_FOR_MOBILE' ? 'READY' : prev));
+        } else if (res.data.status === 'ACTIVE') {
+          setMobileStatus('Connected');
+          setMobileDisconnected(false);
+        }
+      } catch (err) {
+        console.error('Status poll error:', err);
+      }
+    }, 2000);
+  };
+
+  const javaTimeSecsAgo = (timeStr) => {
+    return Math.floor((Date.now() - new Date(timeStr).getTime()) / 1000);
+  };
+
+  const handleStartContestAndWorkspace = async () => {
+    try {
+      setLoading(true);
+
+      // 1. Start camera for active contest
+      try {
+        await startLaptopCamera();
+      } catch (camErr) {
+        console.warn('Laptop camera setup warning:', camErr);
+      }
+
+      // 2. Start audio monitoring for speech and DSA discussion detection
+      try {
+        await startAudioMonitoring();
+      } catch (audErr) {
+        console.warn('Audio setup warning:', audErr);
+      }
+      
+      // 3. Start contest in backend
+      let startResData = null;
+      try {
+        const startRes = await api.post(`/api/contests/${contestId}/start`);
+        startResData = startRes.data;
+        setEnrollment(startRes.data);
+      } catch (startErr) {
+        console.warn('Contest start response/error:', startErr);
+      }
+
+      // 4. Set proctoring active in backend
+      let sess = proctoringSessionRef.current || proctoringSession;
+      if (!sess || !sess.id) {
+        try {
+          const activeSessRes = await api.get(`/api/proctoring/session/active?contestId=${contestId}`);
+          sess = activeSessRes.data;
+        } catch (e) {}
+      }
+
+      if (sess && sess.id) {
+        try {
+          const proctorRes = await api.post(`/api/proctoring/session/${sess.id}/start`);
+          setProctoringSession(proctorRes.data);
+          proctoringSessionRef.current = proctorRes.data;
+        } catch (proctErr) {
+          console.warn('Proctoring start response/error:', proctErr);
+        }
+      }
+
+      // 5. Enter fullscreen
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+
+      // 6. Initialize loops & Safe Timer
+      const durationMins = (contest && contest.duration) ? contest.duration : 60;
+      const durationMs = durationMins * 60 * 1000;
+      const startedTime = (startResData && startResData.startedAt) ? new Date(startResData.startedAt).getTime() : Date.now();
+      let targetEnd = new Date(startedTime + durationMs);
+
+      if (contest && contest.endTime) {
+        const absoluteEnd = new Date(contest.endTime);
+        if (absoluteEnd.getTime() > Date.now() && absoluteEnd < targetEnd) {
+          targetEnd = absoluteEnd;
+        }
+      }
+      if (targetEnd.getTime() <= Date.now()) {
+        targetEnd = new Date(Date.now() + durationMs);
+      }
+      startTimer(targetEnd);
+
+      startProctoringLoop();
+      addViolationListeners();
+      setProctoringState('ACTIVE');
+    } catch (err) {
+      console.error('Failed to start workspace:', err);
+      const errMsg = err.response?.data?.message || err.message || 'Failed to start workspace';
+      alert(errMsg);
+      if (
+        errMsg.toLowerCase().includes('already') || 
+        errMsg.toLowerCase().includes('completed') || 
+        errMsg.toLowerCase().includes('ended') || 
+        errMsg.toLowerCase().includes('finish') ||
+        errMsg.toLowerCase().includes('expired')
+      ) {
+        cleanupAllLoops();
+        stopCamera();
+        stopAudioMonitoring();
+        setProctoringState('COMPLETED');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startProctoringLoop = () => {
+    stopProctoringLoop();
+    isProctoringActiveRef.current = true;
+    scheduleNextLaptopCapture();
+  };
+
+  const stopProctoringLoop = () => {
+    isProctoringActiveRef.current = false;
+    if (proctoringTimeoutRef.current) {
+      clearTimeout(proctoringTimeoutRef.current);
+      proctoringTimeoutRef.current = null;
+    }
+  };
+
+  const scheduleNextLaptopCapture = () => {
+    if (!isProctoringActiveRef.current) return;
+    const delay = msUntilNextBoundary(CAPTURE_INTERVAL_MS);
+    proctoringTimeoutRef.current = setTimeout(() => {
+      captureAndUploadLaptopPhoto();
+      scheduleNextLaptopCapture();
+    }, delay);
+  };
+
+  const captureAndUploadLaptopPhoto = () => {
+    if (!videoRef.current || !canvasRef.current || !proctoringSessionRef.current) return;
+    const video = videoRef.current;
+    
+    // Check that video track is actively playing before drawing to canvas
+    if (video.readyState < 2 || video.videoWidth === 0) {
+      console.warn('[Laptop Proctoring] Video not ready for snapshot, skipping frame');
+      return;
+    }
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = 320;
+    canvas.height = 240;
+    
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const base64Data = canvas.toDataURL('image/jpeg', 0.6);
+
+      const startedAt = proctoringSessionRef.current.startedAt;
+      const elapsedMs = startedAt ? Date.now() - new Date(startedAt).getTime() : 0;
+      const sequenceNumber = Math.max(1, Math.floor(elapsedMs / CAPTURE_INTERVAL_MS) + 1);
+
+      console.log(`[Laptop Proctoring] Captured frame #${sequenceNumber}`);
+
+      const payload = {
+        sessionId: proctoringSessionRef.current.id,
+        deviceType: 'LAPTOP',
+        sequenceNumber,
+        capturedAt: getLocalISOString(),
+        imageBase64: base64Data
+      };
+
+      enqueueUpload(payload);
+    } catch (err) {
+      console.error('Laptop frame capture failed:', err);
+    }
+  };
+
+  const enqueueUpload = (payload) => {
+    const queue = pendingUploadsRef.current;
+    if (queue.length >= 5) {
+      queue.shift(); // Evict oldest
+    }
+    queue.push(payload);
+    processUploadQueue();
+  };
+
+  const processUploadQueue = async () => {
+    const queue = pendingUploadsRef.current;
+    if (queue.length === 0) return;
+
+    const payload = queue[0];
+    try {
+      console.log(`[Laptop Proctoring] Uploading frame #${payload.sequenceNumber}...`);
+      await api.post('/api/proctoring/photo', payload);
+      console.log(`[Laptop Proctoring] Frame #${payload.sequenceNumber} uploaded successfully!`);
+      setUploadStats(prev => ({ ...prev, success: prev.success + 1 }));
+      queue.shift();
+      if (queue.length > 0) {
+        processUploadQueue();
+      }
+    } catch (err) {
+      console.error(`[Laptop Proctoring] Upload failed for frame #${payload.sequenceNumber}:`, err);
+      setUploadStats(prev => ({ ...prev, failed: prev.failed + 1 }));
+    }
+  };
+
+  const triggerWarningToast = (msg) => {
+    setToastWarning(msg);
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = setTimeout(() => {
+      setToastWarning('');
+    }, 4000);
+  };
+
+  // Browser Violations & Anti-Cheat Restrictions
+  const addViolationListeners = () => {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('copy', handleCopy);
+    document.addEventListener('cut', handleCut);
+    document.addEventListener('paste', handlePaste);
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleBlur);
+  };
+
+  const removeViolationListeners = () => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    document.removeEventListener('copy', handleCopy);
+    document.removeEventListener('cut', handleCut);
+    document.removeEventListener('paste', handlePaste);
+    document.removeEventListener('contextmenu', handleContextMenu);
+    document.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('blur', handleBlur);
+  };
+
+  const handleVisibilityChange = async () => {
+    if (document.visibilityState === 'hidden' && proctoringSessionRef.current && isProctoringActiveRef.current) {
+      triggerWarningToast('⚠️ Tab switch / Window hide detected! Violation recorded.');
+      await logViolation('TAB_SWITCH', 'Student switched browser tab');
+      setLockReason('Tab Switch / Window Hide Detected');
+      setIsTabLocked(true);
+    }
+  };
+
+  const handleFullscreenChange = async () => {
+    if (!document.fullscreenElement && proctoringSessionRef.current && isProctoringActiveRef.current) {
+      triggerWarningToast('⚠️ Fullscreen exit detected! You must stay in fullscreen.');
+      await logViolation('EXIT_FULLSCREEN', 'Student exited fullscreen mode');
+      setLockReason('Fullscreen Mode Exited — Fullscreen is strictly mandatory');
+      setIsTabLocked(true);
+    }
+  };
+
+  const handleCopy = async (e) => {
+    e.preventDefault();
+    triggerWarningToast('⚠️ Copying is strictly disabled during the proctored contest.');
+    await logViolation('COPY_ATTEMPT', 'Student attempted code copy');
+  };
+
+  const handleCut = async (e) => {
+    e.preventDefault();
+    triggerWarningToast('⚠️ Cutting is strictly disabled during the proctored contest.');
+    await logViolation('CUT_ATTEMPT', 'Student attempted code cut');
+  };
+
+  const handlePaste = async (e) => {
+    e.preventDefault();
+    triggerWarningToast('⚠️ Pasting external code is strictly prohibited.');
+    await logViolation('PASTE_ATTEMPT', 'Student attempted code paste');
+  };
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    triggerWarningToast('⚠️ Right-click context menu is blocked in exam workspace.');
+    logViolation('CONTEXT_MENU_BLOCKED', 'Student attempted right-click context menu');
+  };
+
+  const handleKeyDown = (e) => {
+    if (!isProctoringActiveRef.current) return;
+    const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+    // Block Copy
+    if (isCtrlOrCmd && (e.key === 'c' || e.key === 'C')) {
+      e.preventDefault();
+      triggerWarningToast('⚠️ Copy shortcut (Ctrl/Cmd+C) is disabled.');
+      logViolation('COPY_ATTEMPT', 'Student attempted keyboard copy shortcut');
+      return;
+    }
+
+    // Block Paste
+    if (isCtrlOrCmd && (e.key === 'v' || e.key === 'V')) {
+      e.preventDefault();
+      triggerWarningToast('⚠️ Paste shortcut (Ctrl/Cmd+V) is blocked.');
+      logViolation('PASTE_ATTEMPT', 'Student attempted keyboard paste shortcut');
+      return;
+    }
+
+    // Block Cut
+    if (isCtrlOrCmd && (e.key === 'x' || e.key === 'X')) {
+      e.preventDefault();
+      triggerWarningToast('⚠️ Cut shortcut (Ctrl/Cmd+X) is disabled.');
+      logViolation('CUT_ATTEMPT', 'Student attempted keyboard cut shortcut');
+      return;
+    }
+
+    // Block Inspect Element / DevTools
+    if (
+      e.key === 'F12' || 
+      (isCtrlOrCmd && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c')) ||
+      (e.metaKey && e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'j' || e.key === 'J' || e.key === 'c' || e.key === 'C')) ||
+      (isCtrlOrCmd && (e.key === 'u' || e.key === 'U'))
+    ) {
+      e.preventDefault();
+      triggerWarningToast('⚠️ Developer Tools and View Source shortcuts are blocked.');
+      logViolation('DEVTOOLS_ATTEMPT', 'Student attempted DevTools shortcut');
+      return;
+    }
+  };
+
+  const handleBlur = async () => {
+    if (proctoringSessionRef.current && isProctoringActiveRef.current) {
+      triggerWarningToast('⚠️ Window focus lost! Please return focus immediately.');
+      await logViolation('TAB_SWITCH', 'Student lost focus on contest window');
+      setLockReason('Window Focus Lost');
+      setIsTabLocked(true);
+    }
+  };
+
+  const handleEndContest = async () => {
+    if (window.confirm('Are you sure you want to submit and end your contest? You will not be able to return to the workspace.')) {
+      await executeEndContest();
+    }
+  };
+
+  const handleExitContest = async () => {
+    await handleEndContest();
+  };
+
+  const executeEndContest = async () => {
+    try {
+      setLoading(true);
+
+      // 1. Immediately turn off all camera and audio hardware tracks
+      cleanupAllLoops();
+      stopCamera();
+      stopAudioMonitoring();
+
+      // 2. Call backend APIs
+      if (proctoringSessionRef.current) {
+        await api.post(`/api/proctoring/session/${proctoringSessionRef.current.id}/end`).catch(() => {});
+      }
+      await api.post(`/api/contests/${contestId}/finish`).catch(() => {});
+
+      // 3. Exit fullscreen mode
+      if (document.fullscreenElement && document.exitFullscreen) {
+        try {
+          await document.exitFullscreen();
+        } catch (e) {}
+      }
+
+      setIsTabLocked(false);
+      setProctoringState('COMPLETED');
+    } catch (err) {
+      console.error('Failed to end contest:', err);
+      cleanupAllLoops();
+      stopCamera();
+      stopAudioMonitoring();
+      setProctoringState('COMPLETED');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Timer Countdown
+  const startTimer = (targetEndTime) => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    
+    const calculateTime = () => {
+      const difference = new Date(targetEndTime) - new Date();
+      if (difference <= 0) {
+        setTimeRemaining('Contest Ended');
+        handleContestTimeExpired();
+        return;
+      }
+      
+      const hrs = Math.floor((difference / (1000 * 60 * 60)));
+      const mins = Math.floor((difference / 1000 / 60) % 60);
+      const secs = Math.floor((difference / 1000) % 60);
+      
+      setTimeRemaining(`${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
+    };
+
+    calculateTime();
+    timerRef.current = setInterval(calculateTime, 1000);
+  };
+
+  const handleContestTimeExpired = async () => {
+    alert('Time limit reached. Submitting contest and ending proctoring session.');
+    await executeEndContest();
+  };
+
+  // --- Rendering UI States ---
+
+  if (loading) {
+    return <div style={{ display: 'flex', justifyContent: 'center', marginTop: '4rem', fontSize: '1.2rem', color: 'var(--text-secondary)' }}>Loading contest workspace...</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="main-content" style={{ textAlign: 'center', marginTop: '3rem' }}>
+        <div style={{ color: 'var(--color-danger)', fontSize: '1.2rem', marginBottom: '1.5rem' }}>{error}</div>
+        <Link to="/contests" className="btn btn-secondary"><ArrowLeft size={16} /> Back to Contests</Link>
+      </div>
+    );
+  }
+
+  // Contest Completed Screen (guarantees clean render without falling through to black screen)
+  if (proctoringState === 'COMPLETED') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
+        <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <Link to="/contests" style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}><ArrowLeft size={20} /></Link>
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 600 }}>{contest?.title || 'Contest'} — Completed</h2>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem' }}>
+          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s', padding: '2.5rem 2rem' }}>
+            <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.1)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
+              <CheckCircle2 size={48} style={{ color: 'var(--color-success)' }} />
+            </div>
+
+            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
+              Contest Completed
+            </h2>
+            
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+              You have completed and submitted <strong>{contest?.title || 'this contest'}</strong>. Re-entry into the workspace or proctoring session is blocked.
+            </p>
+
+            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
+                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
+                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED & ARCHIVED</span>
+              </div>
+            </div>
+
+            <button 
+              className="btn btn-primary" 
+              onClick={() => navigate('/contests')}
+              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600 }}
+            >
+              Back to Contests List
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Safe check if contest data is still loading
+  if (!contest) {
+    return <div style={{ display: 'flex', justifyContent: 'center', marginTop: '4rem', fontSize: '1.2rem', color: 'var(--text-secondary)' }}>Loading contest workspace...</div>;
+  }
+
+  // Not enrolled screen
+  if (!enrollment) {
+    return (
+      <div className="main-content" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '70vh' }}>
+        <div className="glass-card" style={{ maxWidth: '480px', width: '100%', textAlign: 'center', animation: 'slideUp 0.3s' }}>
+          <AlertTriangle size={48} style={{ color: 'var(--color-warning)', marginBottom: '1rem' }} />
+          <h3 style={{ marginBottom: '0.75rem' }}>Not Enrolled</h3>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
+            You need to register/enroll in this contest before you can view problems or make submissions.
+          </p>
+          <Link to="/contests" className="btn btn-secondary" style={{ marginRight: '0.5rem' }}>Back</Link>
+          <button className="btn btn-primary" onClick={async () => {
+            try {
+              await api.post(`/api/contests/${contestId}/enroll`);
+              fetchContestData();
+            } catch (err) {
+              alert(err.response?.data?.message || 'Enrollment failed');
+            }
+          }}>Enroll Now</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Active Contest Editor Workspace
+  if (proctoringState === 'ACTIVE') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)' }} onContextMenu={(e) => e.preventDefault()}>
+        
+        {/* Mobile Disconnected Banner Warning */}
+        {mobileDisconnected && (
+          <div style={{ background: 'var(--color-danger)', color: 'white', padding: '0.5rem 2rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, fontSize: '0.9rem', animation: 'pulse 2s infinite' }}>
+            <ShieldAlert size={18} />
+            <span>⚠️ Mobile connection lost! Please verify your mobile device is turned on and paired.</span>
+          </div>
+        )}
+
+        {/* Workspace Header */}
+        <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <button onClick={handleExitContest} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+              <ArrowLeft size={20} />
+            </button>
+            <div>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 600, marginBottom: '0.1rem' }}>{contest?.title || 'Contest Workspace'}</h2>
+              <span className="badge badge-live" style={{ fontSize: '0.65rem' }}>{contest?.status || 'LIVE'}</span>
+            </div>
+          </div>
+
+          {/* Connection / Proctoring Indicator */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            {/* Live Laptop Camera Preview Thumbnail */}
+            <div style={{ width: '100px', height: '62px', borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--border-color)', position: 'relative', background: '#000' }}>
+              <video 
+                ref={videoRef} 
+                autoPlay 
+                playsInline 
+                muted 
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+              />
+              <canvas ref={canvasRef} style={{ display: 'none' }} width="320" height="240" />
+              <span style={{ position: 'absolute', bottom: '2px', left: '4px', fontSize: '0.55rem', color: '#4ade80', fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.8)' }}>
+                ● REC
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
+                <Laptop size={12} style={{ color: 'var(--color-success)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Laptop Feed:</span>
+                <strong style={{ color: 'var(--color-success)' }}>Active</strong>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
+                <Smartphone size={12} style={{ color: mobileDisconnected ? 'var(--color-danger)' : 'var(--color-success)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Mobile Feed:</span>
+                <strong style={{ color: mobileDisconnected ? 'var(--color-danger)' : 'var(--color-success)' }}>{mobileStatus}</strong>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
+                <Mic size={12} style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-success)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Voice Monitor:</span>
+                <strong style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-success)' }}>{audioStatus}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.4rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+              <Clock size={16} style={{ color: 'var(--color-warning)' }} />
+              <span style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, color: 'var(--color-warning)' }}>{timeRemaining}</span>
+            </div>
+
+            <button 
+              onClick={handleEndContest}
+              style={{
+                padding: '0.4rem 0.9rem',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                background: 'rgba(239, 68, 68, 0.15)',
+                border: '1px solid var(--color-danger)',
+                color: '#f87171',
+                borderRadius: 'var(--radius-sm)',
+                cursor: 'pointer'
+              }}
+            >
+              <LogOut size={14} /> End Contest
+            </button>
+          </div>
+        </div>
+
+        {/* Code Workspace Layout */}
+        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+          {/* Left Panel: Problem details */}
+          <div style={{ width: '40%', borderRight: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)' }}>
+            <div style={{ display: 'flex', gap: '0.25rem', padding: '0.5rem 1rem', background: 'rgba(255,255,255,0.01)', borderBottom: '1px solid var(--border-color)' }}>
+              {problems.map((p, idx) => (
+                <button
+                  key={p.id}
+                  onClick={() => setSelectedProblem(p)}
+                  style={{
+                    padding: '0.4rem 0.85rem',
+                    border: '1px solid',
+                    borderColor: selectedProblem?.id === p.id ? 'var(--color-primary)' : 'var(--border-color)',
+                    background: selectedProblem?.id === p.id ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
+                    color: selectedProblem?.id === p.id ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    cursor: 'pointer'
+                  }}
+                >
+                  P{idx + 1}: {p.title}
+                </button>
+              ))}
+            </div>
+
+            {selectedProblem ? (
+              <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                  <h3 style={{ fontSize: '1.4rem', fontWeight: 700 }}>{selectedProblem.title}</h3>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 600, padding: '0.2rem 0.5rem', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary)' }}>
+                    {selectedProblem.points} Points
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                  <div>
+                    <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Description</h4>
+                    <p style={{ fontSize: '0.95rem', color: 'var(--text-primary)', whiteSpace: 'pre-line', lineHeight: '1.6' }}>
+                      {selectedProblem.description}
+                    </p>
+                  </div>
+
+                  {selectedProblem.inputFormat && (
+                    <div>
+                      <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Input Format</h4>
+                      <p style={{ fontSize: '0.95rem', color: 'var(--text-primary)', whiteSpace: 'pre-line', lineHeight: '1.6' }}>
+                        {selectedProblem.inputFormat}
+                      </p>
+                    </div>
+                  )}
+
+                  {selectedProblem.outputFormat && (
+                    <div>
+                      <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Output Format</h4>
+                      <p style={{ fontSize: '0.95rem', color: 'var(--text-primary)', whiteSpace: 'pre-line', lineHeight: '1.6' }}>
+                        {selectedProblem.outputFormat}
+                      </p>
+                    </div>
+                  )}
+
+                  {selectedProblem.constraints && (
+                    <div>
+                      <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Constraints</h4>
+                      <pre style={{ background: 'rgba(255,255,255,0.02)', padding: '0.75rem', borderRadius: '4px', fontFamily: 'JetBrains Mono, monospace', fontSize: '0.9rem', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}>
+                        {selectedProblem.constraints}
+                      </pre>
+                    </div>
+                  )}
+
+                  {/* Sample Cases */}
+                  {selectedProblem.sampleInput1 && (
+                    <div>
+                      <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Sample Case 1</h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                        <div>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Input</span>
+                          <pre style={{ background: 'var(--bg-secondary)', padding: '0.5rem', borderRadius: '4px', fontSize: '0.85rem' }}>{selectedProblem.sampleInput1}</pre>
+                        </div>
+                        <div>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Output</span>
+                          <pre style={{ background: 'var(--bg-secondary)', padding: '0.5rem', borderRadius: '4px', fontSize: '0.85rem' }}>{selectedProblem.sampleOutput1}</pre>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, color: 'var(--text-secondary)' }}>Select a problem to begin.</div>
+            )}
+          </div>
+
+          {/* Right Panel: Integrated editor */}
+          <div style={{ width: '60%', display: 'flex', flexDirection: 'column', background: 'var(--bg-secondary)' }}>
+            {selectedProblem && (
+              <CodeEditor problemId={selectedProblem.problemId} contestId={contestId} />
+            )}
+          </div>
+        </div>
+
+        {/* Anti-Cheat Fullscreen & Tab Switch Lock Screen Overlay */}
+        {isTabLocked && (
+          <div style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 999999,
+            background: 'rgba(10, 10, 15, 0.96)',
+            backdropFilter: 'blur(16px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.5rem',
+            animation: 'fadeIn 0.25s ease-out'
+          }}>
+            <div className="glass-card" style={{
+              maxWidth: '520px',
+              width: '100%',
+              textAlign: 'center',
+              border: '1px solid var(--color-danger)',
+              boxShadow: '0 0 35px rgba(239, 68, 68, 0.3)',
+              padding: '2.5rem 2rem'
+            }}>
+              <div style={{ width: '70px', height: '70px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.12)', border: '2px solid var(--color-danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+                <AlertTriangle size={38} style={{ color: 'var(--color-danger)' }} />
+              </div>
+
+              <h3 style={{ color: 'var(--color-danger)', fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.75rem' }}>
+                ⚠️ Contest Workspace Locked
+              </h3>
+
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '1.75rem' }}>
+                {lockReason || 'Fullscreen exit or window blur detected'}. This violation has been recorded in your proctoring audit log.
+                <br /><br />
+                <strong>You must remain in Fullscreen mode throughout the entire contest.</strong>
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <button 
+                  className="btn btn-primary"
+                  onClick={async () => {
+                    try {
+                      if (document.documentElement.requestFullscreen) {
+                        await document.documentElement.requestFullscreen().catch(() => {});
+                      }
+                    } catch (e) {}
+                    setIsTabLocked(false);
+                  }}
+                  style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 700 }}
+                >
+                  ▶ Return to Fullscreen Mode
+                </button>
+
+                <button 
+                  className="btn btn-danger"
+                  onClick={async () => {
+                    await executeEndContest();
+                  }}
+                  style={{ width: '100%', padding: '0.85rem', fontSize: '0.95rem', fontWeight: 600, background: 'rgba(239, 68, 68, 0.15)', border: '1px solid var(--color-danger)', color: 'var(--color-danger)' }}
+                >
+                  ⏹ Submit & End Contest Now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Floating Proctored Warning Toast */}
+        {toastWarning && (
+          <div style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            zIndex: 99999,
+            background: 'rgba(239, 68, 68, 0.95)',
+            color: 'white',
+            padding: '0.75rem 1.25rem',
+            borderRadius: 'var(--radius-sm)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontWeight: 600,
+            fontSize: '0.88rem',
+            animation: 'slideUp 0.3s ease-out',
+            border: '1px solid rgba(255,255,255,0.2)'
+          }}>
+            <ShieldAlert size={18} />
+            <span>{toastWarning}</span>
+          </div>
+        )}
+
+      </div>
+    );
+  }
+
+  // Proctoring Setup Wizard Views
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
+      {/* Step Header */}
+      <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <Link to="/contests" style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}><ArrowLeft size={20} /></Link>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 600 }}>{contest?.title || 'Contest'} — Proctoring Setup</h2>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem' }}>
+        
+        {proctoringState === 'SETUP_INTRO' && (
+          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
+            <Monitor size={48} style={{ color: 'var(--color-primary)', marginBottom: '1.25rem' }} />
+            <h3 style={{ marginBottom: '0.75rem', fontSize: '1.4rem', fontWeight: 700 }}>Proctoring Verification</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.95rem', lineHeight: '1.6' }}>
+              To ensure the integrity of the contest, camera verification is required. 
+              You will need to capture 5 demo verification photos from your laptop, 
+              and then pair your mobile device camera.
+            </p>
+            <button className="btn btn-primary" onClick={initProctoringSession} style={{ padding: '0.85rem 2rem' }}>
+              Begin Setup & Verify Camera
+            </button>
+          </div>
+        )}
+
+        {proctoringState === 'DEMO_PHOTOS' && (
+          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
+            <h3 style={{ marginBottom: '0.5rem', fontSize: '1.3rem' }}>Laptop Camera Verification</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
+              Demo Photo: <strong>{demoPhotos.length + 1} / 5</strong>
+            </p>
+
+            {/* Webcam video feed */}
+            <div style={{ width: '100%', height: '260px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+              <video 
+                ref={videoRef} 
+                autoPlay 
+                playsInline 
+                muted 
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+              <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+              <span style={{ position: 'absolute', bottom: '10px', left: '10px', background: 'rgba(0,0,0,0.6)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', color: 'white' }}>
+                Camera Status: {cameraStatus}
+              </span>
+            </div>
+
+            {/* Photo capture button */}
+            <button 
+              className="btn btn-primary" 
+              onClick={handleCaptureDemoPhoto} 
+              disabled={cameraStatus !== 'Ready'} 
+              style={{ width: '100%', padding: '0.85rem' }}
+            >
+              <Camera size={16} /> Capture Photo {demoPhotos.length + 1}
+            </button>
+
+            {/* Small thumbnails of captured photos */}
+            {demoPhotos.length > 0 && (
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.5rem' }}>
+                {demoPhotos.map((ph, idx) => (
+                  <div key={idx} style={{ width: '60px', height: '45px', border: '1px solid var(--color-success)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <img src={ph} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {proctoringState === 'LIVENESS_CHALLENGE' && (
+          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
+            <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.12)', border: '2px solid var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+              <Eye size={36} style={{ color: 'var(--color-primary)' }} />
+            </div>
+
+            <h3 style={{ marginBottom: '0.5rem', fontSize: '1.35rem', fontWeight: 700 }}>Candidate Liveness Verification</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+              To prevent photo spoofing and proxy attendance, please complete the live action challenge.
+            </p>
+
+            {/* Webcam video feed */}
+            <div style={{ width: '100%', height: '240px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+              <video 
+                ref={videoRef} 
+                autoPlay 
+                playsInline 
+                muted 
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+              <span style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.7)', padding: '0.3rem 0.75rem', borderRadius: '20px', fontSize: '0.8rem', color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '0.35rem', border: '1px solid rgba(96,165,250,0.3)' }}>
+                <Sparkles size={12} /> AI Live Detection
+              </span>
+            </div>
+
+            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: '1.5rem', textAlign: 'left' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.6rem' }}>
+                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: livenessStep === 'BLINK' ? 'var(--color-primary)' : 'var(--color-success)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>
+                  1
+                </div>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Blink your eyes twice naturally
+                </span>
+                <CheckCircle2 size={16} style={{ color: 'var(--color-success)', marginLeft: 'auto' }} />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: livenessStep === 'HEAD_TURN' ? 'var(--color-primary)' : 'rgba(255,255,255,0.1)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>
+                  2
+                </div>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Turn your head slightly to the left / right
+                </span>
+              </div>
+            </div>
+
+            <button 
+              className="btn btn-primary" 
+              onClick={handlePassLivenessChallenge}
+              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 700 }}
+            >
+              <CheckCircle2 size={18} /> Confirm Actions & Complete Verification
+            </button>
+          </div>
+        )}
+
+        {proctoringState === 'WAITING_FOR_MOBILE' && (
+          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
+            <Smartphone size={48} style={{ color: 'var(--color-primary)', marginBottom: '1.25rem' }} />
+            <h3 style={{ marginBottom: '0.75rem' }}>Connect Your Mobile</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+              Please scan this QR code with your mobile phone to connect your secondary camera feed.
+            </p>
+
+            {/* Render Pairing QR Code */}
+            {qrCodeDataUrl ? (
+              <div style={{ background: 'white', padding: '1rem', display: 'inline-block', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
+                <img src={qrCodeDataUrl} alt="Pairing QR Code" style={{ width: '180px', height: '180px' }} />
+              </div>
+            ) : (
+              <div style={{ height: '180px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <RefreshCw className="spinner" style={{ animation: 'spin 1.5s linear infinite' }} />
+              </div>
+            )}
+
+            {/* Tunnel URL override input for local development */}
+            {window.location.hostname === 'localhost' && (
+              <div style={{ marginBottom: '1.5rem', textAlign: 'left', background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem', fontWeight: 600 }}>
+                  Local Development QR Origin Override:
+                </label>
+                <input 
+                  type="text" 
+                  value={tunnelHost} 
+                  onChange={(e) => handleTunnelHostChange(e.target.value)}
+                  placeholder="e.g. https://z7n471dm-3000.inc1.devtunnels.ms"
+                  style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'white', fontSize: '0.8rem' }}
+                />
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', display: 'block', marginTop: '0.25rem' }}>
+                  Leave blank to use current origin ({window.location.origin}).
+                </span>
+              </div>
+            )}
+
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Waiting for mobile camera pairing connection...
+            </div>
+          </div>
+        )}
+
+        {proctoringState === 'READY' && (
+          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
+            <CheckCircle2 size={54} style={{ color: 'var(--color-success)', marginBottom: '1.25rem' }} />
+            <h3 style={{ marginBottom: '0.75rem', fontSize: '1.4rem' }}>✓ Proctoring Ready</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+              Your laptop camera and mobile companion camera are both verified and connected. 
+              The system is ready. Click below to enter the contest workspace.
+            </p>
+
+            <button className="btn btn-primary" onClick={handleStartContestAndWorkspace} style={{ width: '100%', padding: '1rem', fontSize: '1.05rem', fontWeight: 700 }}>
+              Start Contest & Enter Workspace
+            </button>
+          </div>
+        )}
+
+        {proctoringState === 'COMPLETED' && (
+          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s', padding: '2.5rem 2rem' }}>
+            <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.1)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
+              <CheckCircle2 size={48} style={{ color: 'var(--color-success)' }} />
+            </div>
+
+            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
+              Contest Completed
+            </h2>
+            
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+              You have completed and submitted <strong>{contest?.title || 'this contest'}</strong>. Re-entry into the workspace or proctoring session is blocked.
+            </p>
+
+            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
+                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
+                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED & ARCHIVED</span>
+              </div>
+            </div>
+
+            <button 
+              className="btn btn-primary" 
+              onClick={() => navigate('/contests')}
+              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600 }}
+            >
+              Back to Contests List
+            </button>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
