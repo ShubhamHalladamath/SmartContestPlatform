@@ -250,6 +250,20 @@ public class ProctoringService {
     }
 
     /**
+     * Retrieves proctoring event logs for a session.
+     */
+    public List<ProctoringEvent> getSessionEvents(Long sessionId, Long studentId) {
+        ProctoringSession session = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found"));
+
+        if (!session.getStudentId().equals(studentId)) {
+            throw new ForbiddenException("Unauthorized session access");
+        }
+
+        return eventRepository.findBySessionIdOrderByEventTimeAsc(sessionId);
+    }
+
+    /**
      * Starts the proctoring active tracking.
      */
     public ProctoringSessionResponse startSession(Long sessionId, Long studentId) {
@@ -452,7 +466,8 @@ public class ProctoringService {
 
     // Browser/connectivity events that contribute to the final risk score.
     private static final List<String> MINOR_VIOLATION_EVENTS = List.of(
-            "TAB_SWITCH", "EXIT_FULLSCREEN", "COPY_ATTEMPT", "CUT_ATTEMPT", "PASTE_ATTEMPT");
+            "TAB_SWITCH", "EXIT_FULLSCREEN", "COPY_ATTEMPT", "CUT_ATTEMPT", "PASTE_ATTEMPT",
+            "SUSPICIOUS_KEY_COMBINATION", "DEVTOOLS_ATTEMPT", "CONTEXT_MENU_BLOCKED");
 
     /**
      * Combines per-image AI risk scores with voice cheating flags (+50 each) and browser violations

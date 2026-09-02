@@ -88,6 +88,8 @@ export default function ContestDetail() {
   const isProctoringActiveRef = useRef(false);
   const statusPollIntervalRef = useRef(null);
   const proctoringSessionRef = useRef(null);
+  const eventPollingIntervalRef = useRef(null);
+  const seenEventIdsRef = useRef(new Set());
   const pendingUploadsRef = useRef([]);
   const audioStreamRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -642,10 +644,36 @@ export default function ContestDetail() {
     }
   };
 
+  const startEventPollingLoop = (sessionId) => {
+    if (eventPollingIntervalRef.current) clearInterval(eventPollingIntervalRef.current);
+    eventPollingIntervalRef.current = setInterval(async () => {
+      if (!isProctoringActiveRef.current || !sessionId) return;
+      try {
+        const res = await api.get(`/api/proctoring/session/${sessionId}/events`);
+        const events = res.data || [];
+        for (const evt of events) {
+          if (seenEventIdsRef.current.has(evt.id)) continue;
+          seenEventIdsRef.current.add(evt.id);
+
+          // Alert user in real-time when AI violation, voice cheating, or disconnection is logged
+          if (evt.eventType === 'AI_VIOLATION_FLAGGED' || evt.eventType === 'VOICE_DSA_CHEATING' || evt.eventType === 'MOBILE_DISCONNECTED') {
+            const rawMsg = evt.metadata || evt.eventType;
+            triggerWarningToast(`🚨 Proctoring Alert: ${rawMsg}`);
+          }
+        }
+      } catch (err) {
+        // Silent catch for background poll
+      }
+    }, 3000);
+  };
+
   const startProctoringLoop = () => {
     stopProctoringLoop();
     isProctoringActiveRef.current = true;
     scheduleNextLaptopCapture();
+    if (proctoringSessionRef.current) {
+      startEventPollingLoop(proctoringSessionRef.current.id);
+    }
   };
 
   const stopProctoringLoop = () => {
@@ -653,6 +681,10 @@ export default function ContestDetail() {
     if (proctoringTimeoutRef.current) {
       clearTimeout(proctoringTimeoutRef.current);
       proctoringTimeoutRef.current = null;
+    }
+    if (eventPollingIntervalRef.current) {
+      clearInterval(eventPollingIntervalRef.current);
+      eventPollingIntervalRef.current = null;
     }
   };
 
@@ -678,12 +710,12 @@ export default function ContestDetail() {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
 
-    canvas.width = 320;
-    canvas.height = 240;
+    canvas.width = 640;
+    canvas.height = 480;
     
     try {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Data = canvas.toDataURL('image/jpeg', 0.6);
+      const base64Data = canvas.toDataURL('image/jpeg', 0.65);
 
       const startedAt = proctoringSessionRef.current.startedAt;
       const elapsedMs = startedAt ? Date.now() - new Date(startedAt).getTime() : 0;
@@ -810,39 +842,68 @@ export default function ContestDetail() {
   const handleKeyDown = (e) => {
     if (!isProctoringActiveRef.current) return;
     const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+    const isAlt = e.altKey;
 
-    // Block Copy
+    // 1. Navigation & Space/Tab Switching shortcuts (Ctrl/Cmd/Alt + Arrows / Tabs / Page keys)
+    if (
+      (isCtrlOrCmd && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) ||
+      (isAlt && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab')) ||
+      (isCtrlOrCmd && (e.key === 'Tab' || e.key === 'PageUp' || e.key === 'PageDown'))
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const combo = `${isCtrlOrCmd ? (e.metaKey ? 'Cmd+' : 'Ctrl+') : ''}${isAlt ? 'Alt+' : ''}${e.key}`;
+      triggerWarningToast(`⚠️ Navigation shortcut (${combo}) is blocked during exam.`);
+      logViolation('SUSPICIOUS_KEY_COMBINATION', `Student attempted navigation shortcut: ${combo}`);
+      return;
+    }
+
+    // 2. Window / Tab Management shortcuts (Ctrl/Cmd + T/N/W/Q/H/M/R/P)
+    if (isCtrlOrCmd && ['t', 'T', 'n', 'N', 'w', 'W', 'q', 'Q', 'h', 'H', 'm', 'M', 'r', 'R', 'p', 'P'].includes(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const combo = `${e.metaKey ? 'Cmd+' : 'Ctrl+'}${e.key.toUpperCase()}`;
+      triggerWarningToast(`⚠️ Shortcut (${combo}) is disabled in proctored mode.`);
+      logViolation('SUSPICIOUS_KEY_COMBINATION', `Student attempted window/tab shortcut: ${combo}`);
+      return;
+    }
+
+    // 3. Block Copy
     if (isCtrlOrCmd && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault();
+      e.stopPropagation();
       triggerWarningToast('⚠️ Copy shortcut (Ctrl/Cmd+C) is disabled.');
       logViolation('COPY_ATTEMPT', 'Student attempted keyboard copy shortcut');
       return;
     }
 
-    // Block Paste
+    // 4. Block Paste
     if (isCtrlOrCmd && (e.key === 'v' || e.key === 'V')) {
       e.preventDefault();
+      e.stopPropagation();
       triggerWarningToast('⚠️ Paste shortcut (Ctrl/Cmd+V) is blocked.');
       logViolation('PASTE_ATTEMPT', 'Student attempted keyboard paste shortcut');
       return;
     }
 
-    // Block Cut
+    // 5. Block Cut
     if (isCtrlOrCmd && (e.key === 'x' || e.key === 'X')) {
       e.preventDefault();
+      e.stopPropagation();
       triggerWarningToast('⚠️ Cut shortcut (Ctrl/Cmd+X) is disabled.');
       logViolation('CUT_ATTEMPT', 'Student attempted keyboard cut shortcut');
       return;
     }
 
-    // Block Inspect Element / DevTools
+    // 6. Block Inspect Element / DevTools
     if (
       e.key === 'F12' || 
-      (isCtrlOrCmd && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c')) ||
-      (e.metaKey && e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'j' || e.key === 'J' || e.key === 'c' || e.key === 'C')) ||
+      (isCtrlOrCmd && e.shiftKey && (['I', 'i', 'J', 'j', 'C', 'c', 'K', 'k'].includes(e.key))) ||
+      (e.metaKey && e.altKey && (['i', 'I', 'j', 'J', 'c', 'C', 'u', 'U'].includes(e.key))) ||
       (isCtrlOrCmd && (e.key === 'u' || e.key === 'U'))
     ) {
       e.preventDefault();
+      e.stopPropagation();
       triggerWarningToast('⚠️ Developer Tools and View Source shortcuts are blocked.');
       logViolation('DEVTOOLS_ATTEMPT', 'Student attempted DevTools shortcut');
       return;

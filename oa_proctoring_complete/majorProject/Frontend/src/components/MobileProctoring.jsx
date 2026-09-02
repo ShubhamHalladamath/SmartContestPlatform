@@ -211,26 +211,37 @@ export default function MobileProctoring() {
   const captureAndUpload = async () => {
     if (!videoRef.current || !canvasRef.current || !sessionInfoRef.current) return;
 
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-
-    // Set dimensions
-    canvas.width = 320;
-    canvas.height = 240;
-
     try {
+      // 10% probability to take a front selfie check, 90% room back camera
+      const shouldCaptureSelfie = Math.random() < 0.10;
+      
+      if (shouldCaptureSelfie && facingModeRef.current !== 'user') {
+        try {
+          await startCamera('user');
+          // Allow camera sensor 300ms to initialize
+          await new Promise(r => setTimeout(r, 300));
+        } catch (e) {
+          console.warn('[Mobile Companion] Front selfie toggle failed, falling back to current stream:', e);
+        }
+      }
+
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+
+      // Set dimensions for high-fidelity YOLO detection
+      canvas.width = 640;
+      canvas.height = 480;
+
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Data = canvas.toDataURL('image/jpeg', 0.6); // Compress to 60% quality JPEG
+      const base64Data = canvas.toDataURL('image/jpeg', 0.65); // Compress to 65% quality JPEG
 
       const startedAt = sessionInfoRef.current.startedAt;
       const elapsedMs = startedAt ? Date.now() - new Date(startedAt).getTime() : 0;
       const sequenceNumber = Math.max(1, Math.floor(elapsedMs / CAPTURE_INTERVAL_MS) + 1);
 
-      console.log(`[Mobile Companion] Captured frame #${sequenceNumber}`);
-
-      // 95% room back camera, 5% front selfie
       const mobileDeviceType = facingModeRef.current === 'user' ? 'MOBILE_FRONT' : 'MOBILE_BACK';
+      console.log(`[Mobile Companion] Captured ${mobileDeviceType} frame #${sequenceNumber}`);
 
       const payload = {
         pairingToken: tokenRef.current,
@@ -241,6 +252,15 @@ export default function MobileProctoring() {
       };
 
       enqueueUpload(payload);
+
+      // If we switched to selfie camera for this capture, immediately switch back to back camera for room view
+      if (facingModeRef.current === 'user') {
+        setTimeout(async () => {
+          if (isCaptureActiveRef.current) {
+            await startCamera('environment');
+          }
+        }, 400);
+      }
     } catch (err) {
       console.error('Capture failed:', err);
     }

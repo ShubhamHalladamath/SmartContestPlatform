@@ -1,7 +1,7 @@
 from app.services.inference import object_model
 
 # COCO classes treated as "an electronic device is visible in frame".
-ELECTRONICS_CLASSES = {"cell phone", "laptop", "tv"}
+ELECTRONICS_CLASSES = {"cell phone", "remote", "laptop", "tv"}
 
 def analyze(frame):
     model = object_model()
@@ -18,7 +18,8 @@ def analyze(frame):
         }
 
     try:
-        result = model(frame, verbose=False)[0]
+        # conf=0.15 allows high-sensitivity detection for partially occluded or hand-held phones
+        result = model(frame, conf=0.15, verbose=False)[0]
     except Exception as exc:
         return {
             "status": "inference_error",
@@ -58,7 +59,7 @@ def analyze(frame):
         "status": "ok",
         "detections": detections,
         "cell_phone_count": sum(
-            x["label"] == "cell phone"
+            x["label"] in {"cell phone", "remote"}
             for x in detections
         ),
         "laptop_count": sum(

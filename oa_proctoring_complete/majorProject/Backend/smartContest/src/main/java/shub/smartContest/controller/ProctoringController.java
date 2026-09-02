@@ -51,6 +51,12 @@ public class ProctoringController {
         return ResponseEntity.ok(proctoringService.getSessionStatus(sessionId, user.getId()));
     }
 
+    @GetMapping("/session/{sessionId}/events")
+    public ResponseEntity<List<shub.smartContest.entity.ProctoringEvent>> getSessionEvents(@PathVariable Long sessionId) {
+        User user = getAuthenticatedUser();
+        return ResponseEntity.ok(proctoringService.getSessionEvents(sessionId, user.getId()));
+    }
+
     @PostMapping("/session/{sessionId}/start")
     public ResponseEntity<ProctoringSessionResponse> startSession(@PathVariable Long sessionId) {
         User user = getAuthenticatedUser();

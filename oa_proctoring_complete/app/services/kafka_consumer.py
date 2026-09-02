@@ -99,10 +99,15 @@ def process_frame_message(data: dict):
         dev_res = device_detection.analyze(frame)
         raw_results["device_detection"] = dev_res
         if dev_res.get("status") == "ok":
-            phone_detected = (dev_res.get("cell_phone_count") or 0) > 0
-            if dev_res.get("electronics_detected"):
+            phone_count = dev_res.get("cell_phone_count") or 0
+            other_electronics = (dev_res.get("electronics_count") or 0) - (dev_res.get("laptop_count") or 0)
+            phone_detected = phone_count > 0 or other_electronics > 0
+            if phone_count > 0:
                 risk += 50
-                violations.append("Electronic device visible in laptop camera")
+                violations.append(f"Mobile phone visible in front camera ({phone_count})")
+            elif other_electronics > 0:
+                risk += 40
+                violations.append("Unauthorized electronic device/screen visible in front camera")
 
         # 4. Head Pose / Gaze
         hp_res = head_position.analyze(frame)
@@ -131,7 +136,7 @@ def process_frame_message(data: dict):
                 violations.append(f"Person detected in phone selfie check ({count})")
 
     else:
-        # Phone room back camera
+        # Phone room back camera (Workstation & Room Monitoring)
         occ_res = occupant_count.analyze_occupants(frame)
         raw_results["occupant_count"] = occ_res
         if occ_res.get("status") == "ok":
@@ -139,8 +144,8 @@ def process_frame_message(data: dict):
             face_detected = count > 0
             multiple_faces = count > 1
             if count == 0:
-                risk += 20
-                violations.append("No one visible in the room camera")
+                risk += 30
+                violations.append("No person visible in the room camera view")
             elif count > 1:
                 risk += 50
                 violations.append(f"Multiple people detected in the room ({count})")
@@ -148,13 +153,23 @@ def process_frame_message(data: dict):
         dev_res = device_detection.analyze(frame)
         raw_results["device_detection"] = dev_res
         if dev_res.get("status") == "ok":
-            phone_detected = (dev_res.get("cell_phone_count") or 0) > 0
-            if phone_detected:
+            phone_count = dev_res.get("cell_phone_count") or 0
+            laptop_count = dev_res.get("laptop_count") or 0
+            tv_count = dev_res.get("tv_count") or 0
+            phone_detected = phone_count > 0 or tv_count > 0
+
+            # 1. Multiple Laptops / Screens Check (Secondary laptops)
+            if laptop_count > 1:
+                risk += 45
+                violations.append(f"Multiple laptops/screens detected in room camera ({laptop_count})")
+
+            # 2. Extra Phone or Other Electronic Device
+            if phone_count > 0:
+                risk += 50
+                violations.append(f"Extra mobile phone detected in the room ({phone_count})")
+            if tv_count > 0:
                 risk += 40
-                violations.append("An extra phone was detected in the room")
-            if (dev_res.get("laptop_count") or 0) > 1:
-                risk += 30
-                violations.append("Multiple laptops detected in the room")
+                violations.append(f"External monitor / TV screen detected in the room ({tv_count})")
 
         pos_res = posture.analyze(frame)
         raw_results["posture"] = pos_res

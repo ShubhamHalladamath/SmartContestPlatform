@@ -82,23 +82,68 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
     }
   };
 
-  const flattenAnalysis = (value, prefix = '') => {
-    if (value === null || value === undefined) return [];
-    if (Array.isArray(value)) {
-      return value.flatMap((item, index) => flattenAnalysis(item, `${prefix}[${index + 1}]`));
-    }
-    if (typeof value === 'object') {
-      return Object.entries(value).flatMap(([key, item]) =>
-        flattenAnalysis(item, prefix ? `${prefix}.${key}` : key)
-      );
-    }
-    return [{ key: prefix, value: String(value) }];
-  };
+  const getImageInsights = (img, analysis) => {
+    const raw = analysis?.raw || {};
+    const isLaptop = img.deviceType === 'LAPTOP';
+    const isPhoneRoom = img.deviceType === 'MOBILE_BACK' || img.deviceType === 'MOBILE';
+    const isPhoneSelfie = img.deviceType === 'MOBILE_FRONT';
 
-  const relevantAnalysisRows = (analysis) => {
-    const rows = flattenAnalysis(analysis?.raw || analysis);
-    const relevant = /status|face_count|occupant_count|matched|similarity|looking_away|extra_phone_detected|multiple_laptops|posture|violations|static_photo_spoof|eye_closed/i;
-    return rows.filter(row => relevant.test(row.key));
+    // 1. People count
+    let peopleCount = 0;
+    if (isLaptop) {
+      peopleCount = raw.face_count?.face_count ?? (img.faceDetected ? (img.multipleFaces ? 2 : 1) : 0);
+    } else if (isPhoneRoom) {
+      peopleCount = raw.occupant_count?.occupant_count ?? (img.faceDetected ? (img.multipleFaces ? 2 : 1) : 0);
+    } else if (isPhoneSelfie) {
+      peopleCount = raw.face_count?.face_count ?? 0;
+    }
+
+    // 2. Devices (YOLO)
+    const dev = raw.device_detection || {};
+    const phoneCount = dev.cell_phone_count ?? (img.phoneDetected ? 1 : 0);
+    const laptopCount = dev.laptop_count ?? (isPhoneRoom ? (raw.laptop_visible ? 1 : (raw.multiple_laptops ? 2 : 0)) : (isLaptop ? 1 : 0));
+    const tvCount = dev.tv_count || 0;
+    const extraDevices = phoneCount + tvCount + (isPhoneRoom && laptopCount > 1 ? (laptopCount - 1) : 0);
+
+    // 3. Face Match & Gaze & Liveness
+    const faceMatch = raw.face_match;
+    const headPos = raw.head_position;
+    const liveness = raw.liveness;
+    const posture = raw.posture;
+
+    // 4. Final interpretation verdict text
+    let verdict = 'Normal (No violations detected in this frame)';
+    let isWarning = false;
+    let isDanger = false;
+
+    if (img.hasViolation || (img.riskScore && img.riskScore > 0)) {
+      isDanger = (img.riskScore || 0) >= 35;
+      isWarning = !isDanger;
+      if (analysis?.violations && analysis.violations.length > 0) {
+        verdict = analysis.violations.join(' • ');
+      } else {
+        verdict = `Suspicious Activity Flagged (+${Math.round(img.riskScore)} Risk)`;
+      }
+    }
+
+    return {
+      peopleCount,
+      phoneCount,
+      laptopCount,
+      tvCount,
+      extraDevices,
+      faceMatch,
+      headPos,
+      liveness,
+      posture,
+      verdict,
+      isWarning,
+      isDanger,
+      isLaptop,
+      isPhoneRoom,
+      isPhoneSelfie,
+      violations: analysis?.violations || []
+    };
   };
 
   const renderResultChip = (img) => {
@@ -116,16 +161,16 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
         </span>
       );
     }
-    if (img.hasViolation) {
+    if (img.hasViolation || (img.riskScore && img.riskScore > 0)) {
       return (
         <span style={chipStyle('var(--color-danger)')}>
-          <ShieldAlert size={12} /> Risk: {Math.round(img.riskScore ?? 0)}
+          <ShieldAlert size={12} /> Risk: +{Math.round(img.riskScore ?? 0)}
         </span>
       );
     }
     return (
       <span style={chipStyle('var(--color-success)')}>
-        <CheckCircle size={12} /> Clear
+        <CheckCircle size={12} /> Clean (0 Risk)
       </span>
     );
   };
@@ -454,68 +499,140 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
             }).map((group) => (
               <div key={group[0].capturedAt} style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(group.length, 2)}, minmax(0, 1fr))`, gap: '0.85rem' }}>
                 {group.map((img) => {
-                  const deviceInfo = DEVICE_LABELS[img.deviceType] || { label: img.deviceType, icon: Monitor, color: 'var(--text-secondary)' };
+                  const deviceInfo = DEVICE_LABELS[img.deviceType] || { label: img.deviceType, icon: Monitor, color: 'var(--color-primary)' };
                   const Icon = deviceInfo.icon;
                   const analysis = parseAnalysis(img.analysisResult);
                   const isExpanded = expandedId === img.id;
-                  const rows = analysis ? relevantAnalysisRows(analysis) : [];
+                  const insights = getImageInsights(img, analysis);
+
+                  const peopleBadgeColor = insights.peopleCount === 1 ? 'var(--color-success)' : 'var(--color-danger)';
+                  const deviceBadgeColor = (insights.phoneCount === 0 && insights.tvCount === 0) ? 'var(--color-success)' : 'var(--color-danger)';
+                  const laptopBadgeColor = insights.laptopCount > 1 ? 'var(--color-danger)' : 'var(--color-success)';
 
                   return (
-                  <div key={img.id} style={{ display: 'flex', gap: '1rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.85rem', minWidth: 0 }}>
-                  <div style={{ width: '140px', height: '105px', flexShrink: 0, borderRadius: '4px', overflow: 'hidden', background: '#000' }}>
-                    <img
-                      src={`${img.fileUrl}?token=${localStorage.getItem('accessToken')}`}
-                      alt={deviceInfo.label}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <Icon size={14} style={{ color: deviceInfo.color }} />
-                        <strong style={{ color: 'white', fontSize: '0.9rem' }}>{deviceInfo.label}</strong>
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          {new Date(img.capturedAt).toLocaleTimeString()}
-                        </span>
+                    <div key={img.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', background: 'var(--bg-secondary)', border: '1px solid ' + (insights.isDanger ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)'), borderRadius: 'var(--radius-sm)', padding: '1rem', minWidth: 0 }}>
+                      
+                      {/* Top Header Row */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <Icon size={16} style={{ color: deviceInfo.color }} />
+                          <strong style={{ color: 'white', fontSize: '0.95rem' }}>{deviceInfo.label}</strong>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                            {new Date(img.capturedAt).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        {renderResultChip(img)}
                       </div>
-                      {renderResultChip(img)}
+
+                      {/* Middle: Photo + Key Metric Summary Badges */}
+                      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                        <div style={{ width: '150px', height: '112px', flexShrink: 0, borderRadius: '6px', overflow: 'hidden', background: '#000', border: '1px solid var(--border-color)' }}>
+                          <img
+                            src={`${img.fileUrl}?token=${localStorage.getItem('accessToken')}`}
+                            alt={deviceInfo.label}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        </div>
+
+                        {/* Metric Highlights */}
+                        <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', fontSize: '0.78rem' }}>
+                            {/* People Count Badge */}
+                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${peopleBadgeColor}15`, border: `1px solid ${peopleBadgeColor}`, color: peopleBadgeColor, fontWeight: 600 }}>
+                              👤 People: {insights.peopleCount} {insights.peopleCount === 1 ? '(Normal)' : '(Violation)'}
+                            </span>
+
+                            {/* Electronic Device Count Badge */}
+                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${deviceBadgeColor}15`, border: `1px solid ${deviceBadgeColor}`, color: deviceBadgeColor, fontWeight: 600 }}>
+                              📱 Phones: {insights.phoneCount} {insights.phoneCount === 0 ? '(Clean)' : '(Violation)'}
+                            </span>
+
+                            {/* Room Laptop Count Badge */}
+                            {insights.isPhoneRoom && (
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${laptopBadgeColor}15`, border: `1px solid ${laptopBadgeColor}`, color: laptopBadgeColor, fontWeight: 600 }}>
+                                💻 Laptops: {insights.laptopCount} {insights.laptopCount > 1 ? '(Violation: >1 Laptops)' : '(OK)'}
+                              </span>
+                            )}
+
+                            {/* Front Camera Gaze Badge */}
+                            {insights.isLaptop && insights.headPos && (
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: insights.headPos.looking_away ? 'rgba(234, 179, 8, 0.15)' : 'rgba(34, 197, 94, 0.15)', border: `1px solid ${insights.headPos.looking_away ? '#eab308' : '#22c55e'}`, color: insights.headPos.looking_away ? '#fde047' : '#86efac', fontWeight: 600 }}>
+                                {insights.headPos.looking_away ? '👀 Looking Away' : '👀 Focused on Screen'}
+                              </span>
+                            )}
+
+                            {/* Face Match Badge */}
+                            {insights.isLaptop && insights.faceMatch && (
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: insights.faceMatch.matched ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)', border: `1px solid ${insights.faceMatch.matched ? '#22c55e' : '#ef4444'}`, color: insights.faceMatch.matched ? '#86efac' : '#f87171', fontWeight: 600 }}>
+                                {insights.faceMatch.matched ? `✅ Match (${Math.round((insights.faceMatch.similarity || 1) * 100)}%)` : '❌ Face Mismatch'}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Final Interpretation Box */}
+                          <div style={{
+                            background: insights.isDanger ? 'rgba(239, 68, 68, 0.08)' : insights.isWarning ? 'rgba(234, 179, 8, 0.08)' : 'rgba(34, 197, 94, 0.06)',
+                            borderLeft: `3px solid ${insights.isDanger ? 'var(--color-danger)' : insights.isWarning ? 'var(--color-warning)' : 'var(--color-success)'}`,
+                            padding: '0.45rem 0.75rem',
+                            borderRadius: '4px',
+                            fontSize: '0.82rem',
+                            color: 'var(--text-primary)',
+                            marginTop: '0.2rem'
+                          }}>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
+                              Final AI Interpretation:
+                            </span>
+                            <span style={{ fontWeight: (insights.isDanger || insights.isWarning) ? 700 : 500, color: insights.isDanger ? '#fca5a5' : insights.isWarning ? '#fde047' : '#86efac' }}>
+                              {insights.verdict}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Expandable Breakdown Button */}
+                      {analysis && (
+                        <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <button
+                            onClick={() => setExpandedId(isExpanded ? null : img.id)}
+                            className="btn btn-secondary"
+                            style={{ padding: '0.2rem 0.6rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />} {isExpanded ? 'Hide Technical Details' : 'View Detailed Breakdown'}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Detailed Breakdown Card (Simplified) */}
+                      {isExpanded && analysis && (
+                        <div style={{ background: 'rgba(0,0,0,0.25)', borderRadius: '4px', padding: '0.75rem', border: '1px solid var(--border-color)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', fontSize: '0.78rem' }}>
+                          <div>
+                            <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Detection Summary:</strong>
+                            <div style={{ color: 'var(--text-secondary)' }}>• People Count: <strong style={{ color: 'white' }}>{insights.peopleCount}</strong></div>
+                            <div style={{ color: 'var(--text-secondary)' }}>• Phones Detected: <strong style={{ color: 'white' }}>{insights.phoneCount}</strong></div>
+                            <div style={{ color: 'var(--text-secondary)' }}>• Laptops in View: <strong style={{ color: 'white' }}>{insights.laptopCount}</strong></div>
+                            {insights.tvCount > 0 && <div style={{ color: 'var(--text-secondary)' }}>• Screens/TV: <strong style={{ color: 'white' }}>{insights.tvCount}</strong></div>}
+                          </div>
+
+                          {insights.isLaptop && (
+                            <div>
+                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Biometric & Gaze:</strong>
+                              <div style={{ color: 'var(--text-secondary)' }}>• Match Similarity: <strong style={{ color: 'white' }}>{insights.faceMatch?.similarity != null ? `${(insights.faceMatch.similarity * 100).toFixed(1)}%` : 'N/A'}</strong></div>
+                              <div style={{ color: 'var(--text-secondary)' }}>• Gaze Status: <strong style={{ color: 'white' }}>{insights.headPos?.looking_away ? 'Looking Away' : 'Normal'}</strong></div>
+                              <div style={{ color: 'var(--text-secondary)' }}>• Liveness Check: <strong style={{ color: 'white' }}>{insights.liveness?.static_photo_spoof ? '🚨 Static Spoof' : '✅ Live'}</strong></div>
+                            </div>
+                          )}
+
+                          {insights.isPhoneRoom && (
+                            <div>
+                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Room Environment:</strong>
+                              <div style={{ color: 'var(--text-secondary)' }}>• Workstation Setup: <strong style={{ color: 'white' }}>{insights.laptopCount > 1 ? 'Multiple Laptops Violation' : 'Clean'}</strong></div>
+                              <div style={{ color: 'var(--text-secondary)' }}>• Posture: <strong style={{ color: 'white' }}>{insights.posture?.posture || 'Seated'}</strong></div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                     </div>
-
-                    {analysis && analysis.violations && analysis.violations.length > 0 ? (
-                      <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem', fontSize: '0.8rem', color: 'var(--color-danger)' }}>
-                        {analysis.violations.map((v, i) => <li key={i}>{v}</li>)}
-                      </ul>
-                    ) : img.analysisStatus === 'COMPLETED' ? (
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
-                        No issues detected in this frame.
-                      </div>
-                    ) : null}
-
-                    {analysis && (
-                      <button
-                        onClick={() => setExpandedId(isExpanded ? null : img.id)}
-                        className="btn btn-secondary"
-                        style={{ marginTop: '0.5rem', padding: '0.2rem 0.5rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                      >
-                        {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />} Complete analysis
-                      </button>
-                    )}
-                    {isExpanded && analysis && (
-                      <div style={{ marginTop: '0.65rem', overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: '4px' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem' }}>
-                          <thead><tr><th style={analysisCellStyle}>Check</th><th style={analysisCellStyle}>Result</th></tr></thead>
-                          <tbody>{rows.map(row => {
-                            const important = /violation|looking|detected|match|status|count/i.test(row.key);
-                            return <tr key={row.key} style={important ? { color: 'var(--color-warning)', fontWeight: 600 } : undefined}>
-                              <td style={analysisCellStyle}>{row.key}</td><td style={analysisCellStyle}>{row.value}</td>
-                            </tr>;
-                          })}</tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                  </div>
                   );
                 })}
               </div>
