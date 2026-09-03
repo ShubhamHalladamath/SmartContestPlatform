@@ -6,8 +6,12 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import shub.smartContest.entity.DeviceType;
 import shub.smartContest.entity.ProctoringAnalysis;
+import shub.smartContest.entity.ProctoringEvent;
 import shub.smartContest.entity.ProctoringImage;
+import shub.smartContest.entity.ProctoringSession;
 import shub.smartContest.repository.ProctoringAnalysisRepository;
+import shub.smartContest.repository.ProctoringEventRepository;
+import shub.smartContest.repository.ProctoringSessionRepository;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -24,11 +28,19 @@ public class ProctoringAnalysisService {
 
     private final ProctoringAiClient aiClient;
     private final ProctoringAnalysisRepository analysisRepository;
+    private final ProctoringSessionRepository sessionRepository;
+    private final ProctoringEventRepository eventRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public ProctoringAnalysisService(ProctoringAiClient aiClient, ProctoringAnalysisRepository analysisRepository) {
+    public ProctoringAnalysisService(
+            ProctoringAiClient aiClient,
+            ProctoringAnalysisRepository analysisRepository,
+            ProctoringSessionRepository sessionRepository,
+            ProctoringEventRepository eventRepository) {
         this.aiClient = aiClient;
         this.analysisRepository = analysisRepository;
+        this.sessionRepository = sessionRepository;
+        this.eventRepository = eventRepository;
     }
 
     /**
@@ -86,6 +98,26 @@ public class ProctoringAnalysisService {
             analysis.setPhoneDetected(result.phoneDetected);
             analysis.setSuspicionScore(result.riskScore / 100.0);
             analysis.setAnalysisResult(result.resultJson);
+
+            // If violations detected, record AI_VIOLATION_FLAGGED event so user receives real-time toast alert
+            if (result.hasViolation && result.violations != null && !result.violations.isEmpty()) {
+                try {
+                    ProctoringSession session = sessionRepository.findById(image.getSessionId()).orElse(null);
+                    if (session != null) {
+                        ProctoringEvent event = ProctoringEvent.builder()
+                                .sessionId(session.getId())
+                                .studentId(session.getStudentId())
+                                .contestId(session.getContestId())
+                                .eventType("AI_VIOLATION_FLAGGED")
+                                .eventTime(LocalDateTime.now())
+                                .metadata("[" + image.getDeviceType() + "] " + String.join("; ", result.violations))
+                                .build();
+                        eventRepository.save(event);
+                    }
+                } catch (Exception e) {
+                    System.out.println("[Proctoring AI] Failed to log violation event: " + e.getMessage());
+                }
+            }
         } else {
             analysis.setAnalysisResult("{\"error\":\"" + escapeJson(failureReason) + "\"}");
         }
@@ -249,6 +281,7 @@ public class ProctoringAnalysisService {
         result.faceDetected = faceDetected;
         result.multipleFaces = multipleFaces;
         result.phoneDetected = phoneDetected;
+        result.violations = violations;
         result.resultJson = json;
         return result;
     }
@@ -268,6 +301,7 @@ public class ProctoringAnalysisService {
         Boolean faceDetected;
         Boolean multipleFaces;
         Boolean phoneDetected;
+        List<String> violations;
         String resultJson;
     }
 }

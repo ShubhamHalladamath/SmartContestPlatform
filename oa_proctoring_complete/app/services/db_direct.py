@@ -45,8 +45,13 @@ def update_proctoring_analysis(
     if not engine:
         return False
 
-    now = datetime.now()
-    result_json_str = json.dumps(analysis_result) if isinstance(analysis_result, dict) else str(analysis_result)
+    def _default_ser(o):
+        if hasattr(o, 'tolist'):
+            return o.tolist()
+        if hasattr(o, 'item'):
+            return o.item()
+        return str(o)
+    result_json_str = json.dumps(analysis_result, default=_default_ser) if isinstance(analysis_result, dict) else str(analysis_result)
     suspicion_score = min(1.0, max(0.0, float(risk_score) / 100.0)) if risk_score is not None else 0.0
 
     query = text("""

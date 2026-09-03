@@ -696,7 +696,12 @@ export default function ContestDetail() {
           seenEventIdsRef.current.add(evt.id);
 
           // Alert user in real-time when AI violation, voice cheating, or disconnection is logged
-          if (evt.eventType === 'AI_VIOLATION_FLAGGED' || evt.eventType === 'VOICE_DSA_CHEATING' || evt.eventType === 'MOBILE_DISCONNECTED') {
+          if (
+            evt.eventType === 'AI_VIOLATION_FLAGGED' || 
+            evt.eventType === 'VOICE_DSA_CHEATING' || 
+            evt.eventType === 'MOBILE_DISCONNECTED' ||
+            evt.eventType?.includes('VIOLATION')
+          ) {
             const rawMsg = evt.metadata || evt.eventType;
             triggerWarningToast(`🚨 Proctoring Alert: ${rawMsg}`);
           }
@@ -711,8 +716,9 @@ export default function ContestDetail() {
     stopProctoringLoop();
     isProctoringActiveRef.current = true;
     scheduleNextLaptopCapture();
-    if (proctoringSessionRef.current) {
-      startEventPollingLoop(proctoringSessionRef.current.id);
+    const sess = proctoringSessionRef.current || proctoringSession;
+    if (sess && sess.id) {
+      startEventPollingLoop(sess.id);
     }
   };
 

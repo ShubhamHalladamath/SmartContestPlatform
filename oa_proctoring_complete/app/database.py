@@ -2,6 +2,13 @@ from pathlib import Path
 from datetime import datetime, timezone
 import json
 
+def _json_serialize_default(o):
+    if hasattr(o, 'tolist'):
+        return o.tolist()
+    if hasattr(o, 'item'):
+        return o.item()
+    return str(o)
+
 from sqlalchemy import (
     create_engine,
     Column,
@@ -392,7 +399,8 @@ def save_tick(
                 tick_id=tick_id,
                 source=source,
                 result_json=json.dumps(
-                    result
+                    result,
+                    default=_json_serialize_default
                 ),
                 created_at=now_utc(),
             )
