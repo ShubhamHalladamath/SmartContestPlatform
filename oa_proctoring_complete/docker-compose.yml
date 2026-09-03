@@ -74,6 +74,7 @@ services:
       ollama:
         condition: service_started
     volumes:
+      - ./app:/app/app
       - shared_storage:/app/storage
       - ~/.insightface:/root/.insightface
       - ~/.cache:/root/.cache

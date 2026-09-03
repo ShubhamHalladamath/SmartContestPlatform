@@ -109,19 +109,23 @@ def process_frame_message(data: dict):
                 risk += 40
                 violations.append("Unauthorized electronic device/screen visible in front camera")
 
-        # 4. Head Pose / Gaze
-        hp_res = head_position.analyze(frame)
-        raw_results["head_position"] = hp_res
-        if hp_res.get("status") == "ok" and hp_res.get("looking_away"):
-            risk += 15
-            violations.append("Candidate looking away from the screen")
-
-        # 5. Passive Liveness (Static Photo Check)
+        # 4. Passive Liveness & Static Photo Check (Run ONCE so MediaPipe graph never errors)
         live_res = liveness.analyze(frame, session_id=str(session_id))
         raw_results["liveness"] = live_res
         if live_res.get("static_photo_spoof"):
             risk += 60
             violations.append("Static photo spoof detected (zero micro-movement across consecutive frames)")
+
+        # 5. Head Pose / Gaze Deflection (reusing cached liveness result)
+        hp_res = head_position.analyze(frame, cached_liveness_result=live_res)
+        raw_results["head_position"] = hp_res
+        if hp_res.get("status") == "ok" and hp_res.get("looking_away"):
+            risk += 15
+            violations.append("Candidate looking away from the screen")
+        elif (fc_res.get("face_count", 0) > 0) and live_res.get("status") == "invalid_face_count":
+            # Candidate is in front of laptop but turned head away from camera (profile / turned away)
+            risk += 15
+            violations.append("Candidate looking away from the screen (head turned away)")
 
     elif device_type == "MOBILE_FRONT":
         # Phone selfie check
