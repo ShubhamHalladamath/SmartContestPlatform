@@ -206,8 +206,8 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
     );
   }
 
-  const violations = detail.events.filter(e =>
-    ['TAB_SWITCH', 'EXIT_FULLSCREEN', 'COPY_ATTEMPT', 'CUT_ATTEMPT', 'PASTE_ATTEMPT', 'MOBILE_DISCONNECTED'].includes(e.eventType)
+  const violations = (detail.events || []).filter(e =>
+    ['TAB_SWITCH', 'EXIT_FULLSCREEN', 'COPY_ATTEMPT', 'CUT_ATTEMPT', 'PASTE_ATTEMPT', 'MOBILE_DISCONNECTED', 'SUSPICIOUS_KEY_COMBINATION', 'DEVTOOLS_ATTEMPT', 'CONTEXT_MENU_BLOCKED'].includes(e.eventType)
   );
   const riskColor = RISK_LEVEL_COLORS[detail.aiStatus] || 'var(--text-secondary)';
 

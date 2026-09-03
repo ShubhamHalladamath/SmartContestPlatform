@@ -3,7 +3,8 @@ import {
   CalendarRange, ShieldAlert, ShieldCheck, Monitor, Smartphone, 
   RefreshCw, Eye, User2, Trophy, Star, 
   AlertTriangle, CheckCircle2, HelpCircle, ArrowUpDown, Search, 
-  Sparkles, TrendingUp, Info, Check, X, Edit3, RotateCcw, Play, Calculator, Code2
+  Sparkles, TrendingUp, Info, Check, X, Edit3, RotateCcw, Play, Calculator, Code2,
+  ArrowLeft
 } from 'lucide-react';
 import api from '../utils/api';
 import AdminProctoringDetails from './AdminProctoringDetails';
@@ -46,6 +47,7 @@ const FORMULA_PRESETS = [
 export default function AdminProctoringDashboard() {
   const [contests, setContests] = useState([]);
   const [selectedContest, setSelectedContest] = useState(null);
+  const [activeTab, setActiveTab] = useState('rankings'); // 'rankings' | 'formula'
   const [students, setStudents] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -93,9 +95,6 @@ export default function AdminProctoringDashboard() {
       setLoading(true);
       const res = await api.get('/api/contests');
       setContests(res.data);
-      if (res.data.length > 0 && !selectedContest) {
-        setSelectedContest(res.data[0]);
-      }
     } catch (err) {
       setError('Failed to load contests');
     } finally {
@@ -395,59 +394,165 @@ export default function AdminProctoringDashboard() {
 
   const isCustomFormulaActive = customFormula !== DEFAULT_FORMULA;
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
-      
-      {/* Contest Selector Header */}
-      <div className="glass-card" style={{ padding: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <h3 style={{ fontSize: '1.3rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <CalendarRange size={20} style={{ color: 'var(--color-primary)' }} />
-              Select Contest to Monitor
-            </h3>
+  // View 1: Contest List when no contest is selected
+  if (!selectedContest) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
+        <div className="glass-card" style={{ padding: '1.75rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div>
+              <h3 style={{ fontSize: '1.4rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', margin: 0 }}>
+                <CalendarRange size={24} style={{ color: 'var(--color-primary)' }} />
+                Contest Proctoring Central
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.35rem' }}>
+                Select a contest below to inspect student submissions, view real-time anti-cheat risk audits, and configure scoring formulas.
+              </p>
+            </div>
 
             {isCustomFormulaActive && (
-              <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.18)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.4)', fontSize: '0.75rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Sparkles size={12} /> Custom Formula Active
+              <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.18)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.4)', fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Sparkles size={14} /> Custom Formula Active
               </span>
             )}
           </div>
-
-          {/* Ranking Logic Helper & Formula Editor Button */}
-          <button 
-            onClick={() => {
-              setFormulaInput(customFormula);
-              setFormulaError('');
-              setFormulaSuccess('');
-              setShowLogicModal(true);
-            }}
-            className="btn btn-secondary"
-            style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <Sparkles size={14} style={{ color: 'var(--color-accent)' }} />
-            How Ranking Works / Edit Formula
-          </button>
         </div>
-        
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-          {contests.map(c => (
-            <button
-              key={c.id}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
+          {contests.length === 0 ? (
+            <div className="glass-card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+              No contests found. Create a contest from the Admin panel to begin monitoring.
+            </div>
+          ) : (
+            contests.map(c => {
+              const isLive = c.status === 'LIVE' || c.status === 'ACTIVE';
+              return (
+                <div 
+                  key={c.id} 
+                  className="glass-card"
+                  onClick={() => {
+                    setSelectedContest(c);
+                    setStudents([]);
+                    setActiveTab('rankings');
+                  }}
+                  style={{
+                    padding: '1.5rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    border: isLive ? '1px solid rgba(74, 222, 128, 0.4)' : '1px solid var(--border-color)',
+                    transition: 'all 0.2s ease',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
+                      <span className={`badge ${isLive ? 'badge-live' : ''}`} style={{ fontSize: '0.75rem', fontWeight: 700 }}>
+                        {c.status || 'SCHEDULED'}
+                      </span>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        Contest #{c.id}
+                      </span>
+                    </div>
+
+                    <h4 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'white' }}>
+                      {c.title}
+                    </h4>
+
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem', lineHeight: '1.5' }}>
+                      {c.description ? (c.description.length > 110 ? c.description.substring(0, 110) + '...' : c.description) : 'Comprehensive proctored assessment.'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', marginBottom: '1rem' }}>
+                      <span>Duration: <strong>{c.duration || 60}m</strong></span>
+                      <span>Problems: <strong>{c.problemCount || '—'}</strong></span>
+                    </div>
+
+                    <button 
+                      className="btn btn-primary"
+                      style={{ width: '100%', padding: '0.65rem', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    >
+                      <Eye size={15} /> Open Proctoring &amp; Rankings
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // View 2: Contest Overview with Tab Switcher (Rankings vs Formula Preview)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
+      
+      {/* Contest Overview Header & Tab Bar */}
+      <div className="glass-card" style={{ padding: '1.25rem 1.5rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <button 
+              className="btn btn-secondary" 
               onClick={() => {
-                setSelectedContest(c);
+                setSelectedContest(null);
                 setStudents([]);
               }}
-              className={`btn ${selectedContest?.id === c.id ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0.45rem 0.85rem', fontSize: '0.85rem' }}
             >
-              {c.title} ({c.status})
+              <ArrowLeft size={16} /> Back to Contests
             </button>
-          ))}
+            <div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {selectedContest.title}
+                <span className="badge badge-live" style={{ fontSize: '0.65rem' }}>{selectedContest.status || 'LIVE'}</span>
+              </h3>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Duration: {selectedContest.duration || 60}m • {processedStudents.length} candidate sessions recorded
+              </span>
+            </div>
+          </div>
+
+          {/* Tab Switcher */}
+          <div style={{ display: 'flex', background: 'var(--bg-tertiary)', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            <button
+              onClick={() => setActiveTab('rankings')}
+              className={`btn ${activeTab === 'rankings' ? 'btn-primary' : ''}`}
+              style={{
+                padding: '0.4rem 1rem',
+                fontSize: '0.85rem',
+                background: activeTab === 'rankings' ? 'var(--color-primary)' : 'transparent',
+                border: 'none',
+                color: activeTab === 'rankings' ? 'white' : 'var(--text-secondary)',
+                cursor: 'pointer'
+              }}
+            >
+              <Trophy size={14} style={{ marginRight: '6px' }} /> Student Rankings &amp; Scores
+            </button>
+            <button
+              onClick={() => setActiveTab('formula')}
+              className={`btn ${activeTab === 'formula' ? 'btn-primary' : ''}`}
+              style={{
+                padding: '0.4rem 1rem',
+                fontSize: '0.85rem',
+                background: activeTab === 'formula' ? 'var(--color-primary)' : 'transparent',
+                border: 'none',
+                color: activeTab === 'formula' ? 'white' : 'var(--text-secondary)',
+                cursor: 'pointer'
+              }}
+            >
+              <Calculator size={14} style={{ marginRight: '6px' }} /> Risk Formula &amp; Calculation Preview
+            </button>
+          </div>
+
         </div>
       </div>
 
-      {selectedContest && (
+      {/* Tab 1 Content: Student Rankings & Proctoring Feed */}
+      {activeTab === 'rankings' && (
         <>
           {/* Stage Hero Summary Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
@@ -885,6 +990,231 @@ export default function AdminProctoringDashboard() {
             )}
           </div>
         </>
+      )}
+
+      {/* Tab 2 Content: Risk Formula & Calculation Preview */}
+      {activeTab === 'formula' && (
+        <div className="glass-card" style={{ padding: '2rem', animation: 'fadeIn 0.3s' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Calculator size={24} style={{ color: 'var(--color-accent)' }} />
+              <div>
+                <h3 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: 'white' }}>
+                  Risk Deduction Formula &amp; Calculation Preview
+                </h3>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  Preview, test in real-time, and customize how anti-cheat risk scores reduce final contest scores.
+                </span>
+              </div>
+            </div>
+
+            <button 
+              onClick={handleResetFormula} 
+              className="btn btn-secondary" 
+              style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+            >
+              <RotateCcw size={13} /> Reset to Default
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem', fontSize: '0.9rem', lineHeight: 1.6 }}>
+            {/* Interactive Formula Editor Section */}
+            <div style={{ background: 'var(--bg-tertiary)', padding: '1.5rem', borderRadius: '8px', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: 'white', fontSize: '1.05rem' }}>
+                  <Code2 size={18} style={{ color: 'var(--color-accent)' }} />
+                  <span>Effective Score JavaScript Formula</span>
+                </div>
+              </div>
+
+              {/* Formula Presets */}
+              <div style={{ marginBottom: '1rem' }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', fontWeight: 600 }}>Quick Formula Presets:</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {FORMULA_PRESETS.map(preset => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleApplyPreset(preset.formula)}
+                      className="btn"
+                      style={{
+                        padding: '0.4rem 0.75rem',
+                        fontSize: '0.8rem',
+                        background: formulaInput === preset.formula ? 'rgba(168, 85, 247, 0.25)' : 'rgba(255,255,255,0.05)',
+                        border: `1px solid ${formulaInput === preset.formula ? 'var(--color-accent)' : 'rgba(255,255,255,0.1)'}`,
+                        color: formulaInput === preset.formula ? '#c084fc' : 'var(--text-secondary)'
+                      }}
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Formula Text Area */}
+              <div style={{ position: 'relative', marginTop: '0.5rem' }}>
+                <textarea
+                  rows={2}
+                  value={formulaInput}
+                  onChange={(e) => {
+                    setFormulaInput(e.target.value);
+                    setFormulaError('');
+                    setFormulaSuccess('');
+                  }}
+                  placeholder="Enter mathematical formula using contestScore and riskScore..."
+                  style={{
+                    width: '100%',
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: '0.95rem',
+                    background: '#0f172a',
+                    color: '#38bdf8',
+                    border: formulaError ? '1px solid var(--color-danger)' : '1px solid var(--border-color)',
+                    borderRadius: '6px',
+                    padding: '0.85rem',
+                    outline: 'none',
+                    resize: 'vertical'
+                  }}
+                />
+              </div>
+
+              {/* Quick Insert Badges */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', marginTop: '0.75rem' }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Click to Insert:</span>
+                <button type="button" onClick={() => insertVariable('contestScore')} className="badge" style={{ cursor: 'pointer', background: 'rgba(99, 102, 241, 0.2)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.4)', padding: '0.3rem 0.6rem' }}>
+                  + contestScore
+                </button>
+                <button type="button" onClick={() => insertVariable('riskScore')} className="badge" style={{ cursor: 'pointer', background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.4)', padding: '0.3rem 0.6rem' }}>
+                  + riskScore
+                </button>
+                <button type="button" onClick={() => insertVariable('Math.max(0, ...)')} className="badge" style={{ cursor: 'pointer', background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.4)', padding: '0.3rem 0.6rem' }}>
+                  + Math.max
+                </button>
+                <button type="button" onClick={() => insertVariable('Math.pow(riskScore / 100, 2)')} className="badge" style={{ cursor: 'pointer', background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)', padding: '0.3rem 0.6rem' }}>
+                  + Math.pow
+                </button>
+              </div>
+
+              {/* Interactive Test Playground */}
+              <div style={{ marginTop: '1.25rem', padding: '1rem 1.25rem', background: 'rgba(0,0,0,0.3)', borderRadius: '6px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Test Contest Score:</span>
+                    <input 
+                      type="number" 
+                      value={testContestScore} 
+                      onChange={(e) => setTestContestScore(Number(e.target.value))} 
+                      style={{ width: '80px', padding: '0.35rem 0.6rem', background: '#1e293b', border: '1px solid var(--border-color)', color: 'white', borderRadius: '4px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Test Risk Score:</span>
+                    <input 
+                      type="number" 
+                      value={testRiskScore} 
+                      onChange={(e) => setTestRiskScore(Number(e.target.value))} 
+                      style={{ width: '70px', padding: '0.35rem 0.6rem', background: '#1e293b', border: '1px solid var(--border-color)', color: 'white', borderRadius: '4px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Evaluated Output */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Simulated Result:</span>
+                  <strong style={{ fontSize: '1.4rem', color: '#34d399' }}>
+                    {evaluateScore(formulaInput, testContestScore, testRiskScore)} pts
+                  </strong>
+                </div>
+              </div>
+
+              {/* Feedback Alerts */}
+              {formulaError && (
+                <div style={{ color: 'var(--color-danger)', fontSize: '0.9rem', marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertTriangle size={15} /> {formulaError}
+                </div>
+              )}
+              {formulaSuccess && (
+                <div style={{ color: 'var(--color-success)', fontSize: '0.9rem', marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <CheckCircle2 size={15} /> {formulaSuccess}
+                </div>
+              )}
+
+              {/* Apply Button */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+                <button
+                  onClick={handleSaveFormula}
+                  className="btn btn-primary"
+                  style={{ padding: '0.6rem 1.5rem', fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}
+                >
+                  <Check size={16} /> Save &amp; Apply to Student Feed
+                </button>
+              </div>
+
+            </div>
+
+            {/* Three-Tier Stage Classification Info */}
+            <div>
+              <h4 style={{ color: 'var(--color-primary)', fontWeight: 700, marginBottom: '0.5rem', fontSize: '1rem' }}>
+                1. Three-Tier Ranked Stage Classification
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginTop: '0.5rem' }}>
+                <div style={{ padding: '1rem', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
+                  <div style={{ color: '#34d399', fontWeight: 700, marginBottom: '0.25rem' }}>🟢 Stage 1: Verified (Risk &lt; 20%)</div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: '1.4' }}>
+                    Clean attendance, zero/minimal alerts, continuous face &amp; gaze match. Ranked first on the leaderboard.
+                  </div>
+                </div>
+
+                <div style={{ padding: '1rem', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
+                  <div style={{ color: '#fbbf24', fontWeight: 700, marginBottom: '0.25rem' }}>🟡 Stage 2: Under Review (Risk 20% - 49%)</div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: '1.4' }}>
+                    Occasional gaze deflection, minor background audio, or a single tab switch. Requires quick audit.
+                  </div>
+                </div>
+
+                <div style={{ padding: '1rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                  <div style={{ color: '#f87171', fontWeight: 700, marginBottom: '0.25rem' }}>🔴 Stage 3: High Risk (Risk ≥ 50%)</div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: '1.4' }}>
+                    Severe violations: phone detected, extra person, voice cheating, or multiple fullscreen exits.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Global Composite Ranking Hierarchy */}
+            <div>
+              <h4 style={{ color: 'var(--color-primary)', fontWeight: 700, marginBottom: '0.5rem', fontSize: '1rem' }}>
+                2. Global Composite Ranking Hierarchy
+              </h4>
+              <ol style={{ margin: '0.25rem 0 0 1.25rem', color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: '1.6' }}>
+                <li>Integrity Stage Tier (Verified &gt; Under Review &gt; High Risk)</li>
+                <li>Effective (Risk-Adjusted) Score descending</li>
+                <li>Raw Contest Score descending</li>
+                <li>Problems solved count descending</li>
+                <li>Fewer violations count ascending</li>
+                <li>Fastest submission time ascending</li>
+              </ol>
+            </div>
+
+            {/* Photo Quota & Duration Integrity Rule */}
+            <div>
+              <h4 style={{ color: 'var(--color-primary)', fontWeight: 700, marginBottom: '0.5rem', fontSize: '1rem' }}>
+                3. Photo Quota &amp; Test Duration Integrity Rule
+              </h4>
+              <p style={{ margin: '0 0 0.5rem 0', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Photos are captured at fixed 5-second intervals across both laptop and mobile cameras (12 photos/min each = 24 photos/min total).
+                The platform compares actual received uploads against the expected quota for the candidate's active test duration.
+              </p>
+              <div style={{ background: 'var(--bg-tertiary)', padding: '0.75rem 1rem', borderRadius: '6px', margin: '0.5rem 0', fontFamily: 'monospace', color: '#e2e8f0', fontSize: '0.85rem' }}>
+                Missing Deficit Penalty = ⌊(100 - Coverage %) / 10⌋ × 100 Risk Score
+              </div>
+              <ul style={{ margin: '0.25rem 0 0 1.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: '1.6' }}>
+                <li><strong>Benchmark:</strong> A 1-hour session expects 1,440 total images (720 laptop + 720 mobile).</li>
+                <li><strong>Deficit Penalty:</strong> Every 10% deficit in photo uploads adds +100 to the candidate's final Risk Score.</li>
+              </ul>
+            </div>
+
+          </div>
+        </div>
       )}
 
       {/* Ranking & Stage Logic + Live Formula Editor Modal */}

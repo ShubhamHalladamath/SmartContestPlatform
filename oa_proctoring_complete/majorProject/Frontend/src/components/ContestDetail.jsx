@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { 
   ArrowLeft, Clock, Code, CheckCircle, AlertTriangle, Camera, Laptop, 
   Smartphone, Monitor, RefreshCw, CheckCircle2, ShieldAlert, LogOut,
-  Mic, MicOff, Eye, Volume2, Sparkles
+  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck
 } from 'lucide-react';
 import api from '../utils/api';
 import CodeEditor from './CodeEditor';
@@ -28,6 +28,13 @@ export default function ContestDetail() {
   const [toastWarning, setToastWarning] = useState('');
   const toastTimeoutRef = useRef(null);
   
+  // Pre-exam room & dual-camera checklist
+  const [setupChecklist, setSetupChecklist] = useState({
+    cameraPosition: false,
+    deskCleared: false,
+    roomIsolated: false
+  });
+
   // Proctoring States
   const [showEndModal, setShowEndModal] = useState(false);
   const [proctoringSession, setProctoringSession] = useState(null);
@@ -808,6 +815,23 @@ export default function ContestDetail() {
   };
 
   // Browser Violations & Anti-Cheat Restrictions
+  const logViolation = async (type, details) => {
+    const sess = proctoringSessionRef.current || proctoringSession;
+    if (sess && sess.id) {
+      try {
+        await api.post('/api/proctoring/violation', {
+          sessionId: sess.id,
+          eventType: type,
+          metadata: details,
+          violationType: type,
+          details
+        });
+      } catch (e) {
+        console.warn('Failed to log violation:', e);
+      }
+    }
+  };
+
   const addViolationListeners = () => {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -1478,17 +1502,146 @@ export default function ContestDetail() {
       <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem' }}>
         
         {proctoringState === 'SETUP_INTRO' && (
-          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
-            <Monitor size={48} style={{ color: 'var(--color-primary)', marginBottom: '1.25rem' }} />
-            <h3 style={{ marginBottom: '0.75rem', fontSize: '1.4rem', fontWeight: 700 }}>Proctoring Verification</h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.95rem', lineHeight: '1.6' }}>
-              To ensure the integrity of the contest, camera verification is required. 
-              You will need to capture 5 demo verification photos from your laptop, 
-              and then pair your mobile device camera.
-            </p>
-            <button className="btn btn-primary" onClick={initProctoringSession} style={{ padding: '0.85rem 2rem' }}>
-              Begin Setup & Verify Camera
-            </button>
+          <div className="glass-card" style={{ maxWidth: '760px', width: '100%', animation: 'slideUp 0.4s', padding: '2rem' }}>
+            <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+              <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(99, 102, 241, 0.15)', border: '2px solid var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
+                <Monitor size={32} style={{ color: 'var(--color-primary)' }} />
+              </div>
+              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.4rem', color: 'white' }}>
+                Exam Environment &amp; Dual-Camera Setup Guide
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: '1.5', maxWidth: '620px', margin: '0 auto' }}>
+                To maintain test fairness and prevent false violation flags, please arrange your workstation according to the instructions below before beginning verification.
+              </p>
+            </div>
+
+            {/* Instruction Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+              
+              {/* Card 1: Laptop Front Camera */}
+              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-primary)', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                  <Laptop size={18} />
+                  <span>1. Front Laptop Camera (Facial &amp; Screen View)</span>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                  <li><strong>Positioning:</strong> Directly centered in front of you at eye level.</li>
+                  <li><strong>Lighting:</strong> Ensure your face is evenly illuminated from the front. Avoid bright windows or glares directly behind you.</li>
+                  <li><strong>Face Alignment:</strong> Your full face, neck, and shoulders must be centered throughout the test.</li>
+                  <li><strong>Gaze:</strong> Maintain eye focus on your screen. Deflecting gaze or looking away will trigger anti-cheat warnings.</li>
+                </ul>
+              </div>
+
+              {/* Card 2: Mobile Phone Side Camera */}
+              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-accent)', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                  <Smartphone size={18} />
+                  <span>2. Side Mobile Camera (Workstation View)</span>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                  <li><strong>Angle &amp; Distance:</strong> Place your paired phone to your side (at a <strong>60° to 90° angle</strong>), 3 to 5 feet (1–1.5m) away.</li>
+                  <li><strong>Mounting:</strong> Prop your phone securely on a stand, books, or mug tilted slightly downward toward the desk.</li>
+                  <li><strong>Required Frame Coverage:</strong> The camera <strong>MUST simultaneously capture</strong>:
+                    <div style={{ color: 'white', fontWeight: 600, marginTop: '3px' }}>
+                      • You (side profile &amp; upright posture)<br/>
+                      • Laptop screen and keyboard surface<br/>
+                      • Both of your hands working on the keyboard/mouse
+                    </div>
+                  </li>
+                  <li><strong>Stability:</strong> Phone must remain stationary on the stand for the entire contest.</li>
+                </ul>
+              </div>
+
+              {/* Card 3: Clean Desk Policy */}
+              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                  <AlertTriangle size={18} />
+                  <span>3. Clean Desk &amp; Electronic Devices</span>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                  <li><strong>Desk Clearance:</strong> Remove all secondary laptops, external monitors, iPads, notes, notebooks, and reference sheets.</li>
+                  <li><strong>No Wearables:</strong> Smartwatches, fitness bands, and headphones/earbuds are strictly forbidden.</li>
+                  <li><strong>Only Allowed Items:</strong> Laptop, keyboard, mouse, mousepad, and your proctoring phone on its stand.</li>
+                </ul>
+              </div>
+
+              {/* Card 4: Room Isolation & Quiet */}
+              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                  <ShieldCheck size={18} />
+                  <span>4. Room Isolation &amp; Audio Silence</span>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                  <li><strong>Solo Environment:</strong> You must sit alone in a private room with the door closed. No other individuals may enter.</li>
+                  <li><strong>Continuous Audio AI:</strong> Microphone audio is continuously transcribed and analyzed by AI for problem discussions or voice prompts.</li>
+                  <li><strong>Silence:</strong> Avoid speaking aloud, reading questions aloud, or having background music/TV playing.</li>
+                </ul>
+              </div>
+
+            </div>
+
+            {/* Interactive Confirmation Checklist */}
+            <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '1.25rem', marginBottom: '1.5rem' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'white', marginBottom: '0.75rem' }}>
+                Pre-Exam Environment Checklist (Check all to proceed):
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  <input 
+                    type="checkbox" 
+                    checked={setupChecklist.cameraPosition} 
+                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, cameraPosition: e.target.checked }))}
+                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
+                  />
+                  <span>
+                    <strong>Camera Positioning:</strong> I have placed my laptop directly in front of me and positioned my secondary mobile phone at a 60°–90° side angle capturing my hands, keyboard, and screen.
+                  </span>
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  <input 
+                    type="checkbox" 
+                    checked={setupChecklist.deskCleared} 
+                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, deskCleared: e.target.checked }))}
+                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
+                  />
+                  <span>
+                    <strong>Clean Workstation:</strong> My desk is completely cleared of notes, extra phones, secondary displays, headphones, and smartwatches.
+                  </span>
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  <input 
+                    type="checkbox" 
+                    checked={setupChecklist.roomIsolated} 
+                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, roomIsolated: e.target.checked }))}
+                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
+                  />
+                  <span>
+                    <strong>Room Privacy:</strong> I am alone in a quiet, closed room and understand that talking aloud, background speech, or tab switching will be flagged as cheating violations.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button 
+                className="btn btn-primary" 
+                onClick={initProctoringSession} 
+                disabled={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated)}
+                style={{ 
+                  padding: '0.9rem 2.5rem', 
+                  fontSize: '1rem', 
+                  fontWeight: 700,
+                  opacity: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 1 : 0.5,
+                  cursor: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 'pointer' : 'not-allowed',
+                  transition: 'opacity 0.2s ease'
+                }}
+              >
+                Proceed to Camera Verification
+              </button>
+            </div>
           </div>
         )}
 
