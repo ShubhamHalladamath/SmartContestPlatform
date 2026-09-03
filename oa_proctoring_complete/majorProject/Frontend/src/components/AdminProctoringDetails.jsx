@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, ShieldAlert, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star } from 'lucide-react';
 import api from '../utils/api';
 
 const DEVICE_LABELS = {
@@ -216,12 +216,29 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
 
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <button className="btn btn-secondary" onClick={onBack} style={{ padding: '0.4rem 0.75rem' }}>
             <ArrowLeft size={16} /> Back
           </button>
           <div>
-            <h3 style={{ fontSize: '1.3rem', fontWeight: 700 }}>Proctoring Audit: {detail.studentUsername}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ fontSize: '1.3rem', fontWeight: 700, margin: 0 }}>Proctoring Audit: {detail.studentUsername}</h3>
+              {detail.compositeRank && (
+                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', fontWeight: 800, fontSize: '0.8rem' }}>
+                  Rank #{detail.compositeRank} Composite
+                </span>
+              )}
+              {detail.integrityStage && (
+                <span className="badge" style={{
+                  background: detail.integrityStage === 'VERIFIED' ? 'rgba(16, 185, 129, 0.15)' : detail.integrityStage === 'UNDER_REVIEW' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  color: detail.integrityStage === 'VERIFIED' ? '#34d399' : detail.integrityStage === 'UNDER_REVIEW' ? '#fbbf24' : '#f87171',
+                  fontWeight: 700,
+                  fontSize: '0.8rem'
+                }}>
+                  {detail.integrityStage === 'VERIFIED' ? '🟢 Stage 1: Verified' : detail.integrityStage === 'UNDER_REVIEW' ? '🟡 Stage 2: Under Review' : '🔴 Stage 3: High Risk'}
+                </span>
+              )}
+            </div>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Contest: {detail.contestTitle}</span>
           </div>
         </div>
@@ -240,21 +257,165 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
         </div>
       </div>
 
-      {/* Final Risk Score */}
-      <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: `1px solid ${riskColor}` }}>
-        <div>
-          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Final Risk Score</div>
-          <div style={{ fontSize: '2.2rem', fontWeight: 800, color: riskColor, lineHeight: 1 }}>
-            {Math.round(detail.finalRiskScore ?? 0)}
+      {/* Triple Score & Performance Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
+        
+        {/* Contest Score Card */}
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Trophy size={14} style={{ color: 'var(--color-primary)' }} /> Raw Contest Score
+            </div>
+            <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1 }}>
+              {detail.contestScore ?? 0} <span style={{ fontSize: '1rem', fontWeight: 600 }}>pts</span>
+            </div>
+          </div>
+          <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <strong>{detail.problemsSolved ?? 0}</strong> solved • Contest Rank <strong>#{detail.contestRank ?? '-'}</strong>
           </div>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <span style={{ ...chipStyle(riskColor), fontSize: '0.95rem', padding: '0.4rem 0.9rem' }}>
-            {(detail.aiStatus || 'PENDING').replace('_', ' ')}
-          </span>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-            Combines AI image analysis + browser/connectivity violations
+
+        {/* Risk Score Card */}
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', border: `1px solid ${riskColor}` }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Proctoring Risk Score</span>
+              <span style={{ ...chipStyle(riskColor), fontSize: '0.75rem', padding: '0.15rem 0.5rem' }}>
+                {(detail.aiStatus || 'PENDING').replace('_', ' ')}
+              </span>
+            </div>
+            <div style={{ fontSize: '2rem', fontWeight: 800, color: riskColor, lineHeight: 1 }}>
+              {Math.round(detail.finalRiskScore ?? 0)}%
+            </div>
           </div>
+          <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            Calculated from {detail.photoCount ?? 0} images + browser flags
+          </div>
+        </div>
+
+        {/* Effective / Verified Score Card */}
+        {(() => {
+          let customEff = detail.effectiveScore;
+          try {
+            const savedFormula = localStorage.getItem('smart_contest_custom_formula');
+            if (savedFormula) {
+              const cs = Number(detail.contestScore) || 0;
+              const rs = Number(detail.finalRiskScore) || 0;
+              const fn = new Function('contestScore', 'riskScore', 'Math', `
+                try {
+                  return (${savedFormula});
+                } catch(e) {
+                  return contestScore * Math.max(0, (1 - riskScore / 100));
+                }
+              `);
+              const val = fn(cs, rs, Math);
+              if (!isNaN(val) && val !== null && val !== undefined) {
+                customEff = Math.max(0, Math.round(Number(val) * 10) / 10);
+              }
+            }
+          } catch(e) {}
+
+          const effectiveScore = customEff !== null && customEff !== undefined ? customEff : (detail.contestScore ?? 0);
+          const penalty = (detail.contestScore || 0) - effectiveScore;
+
+          return (
+            <div className="glass-card" style={{ 
+              padding: '1.25rem', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              justifyContent: 'space-between',
+              background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(20, 24, 39, 0.6) 100%)',
+              border: '1px solid rgba(168, 85, 247, 0.3)'
+            }}>
+              <div>
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <ShieldCheck size={14} style={{ color: 'var(--color-accent)' }} /> Effective Verified Score
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 800, color: '#34d399', lineHeight: 1 }}>
+                  {effectiveScore} <span style={{ fontSize: '1rem', fontWeight: 600 }}>pts</span>
+                </div>
+              </div>
+              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: penalty > 0 ? 'var(--color-danger)' : '#34d399', fontWeight: 600 }}>
+                {penalty > 0 
+                  ? `-${Math.round(penalty * 10) / 10} pts risk deduction`
+                  : '✓ 100% Full Integrity (0 pts penalty)'}
+              </div>
+            </div>
+          );
+        })()}
+
+      </div>
+
+      {/* Photo Quota & Duration Integrity Audit */}
+      <div className="glass-card" style={{ 
+        padding: '1.25rem 1.5rem',
+        border: (detail.missingPhotoPenalty || 0) > 0 ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.3)',
+        background: (detail.missingPhotoPenalty || 0) > 0 
+          ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.06) 0%, rgba(20, 24, 39, 0.6) 100%)'
+          : 'linear-gradient(135deg, rgba(16, 185, 129, 0.06) 0%, rgba(20, 24, 39, 0.6) 100%)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Monitor size={18} style={{ color: (detail.missingPhotoPenalty || 0) > 0 ? 'var(--color-danger)' : 'var(--color-success)' }} />
+            <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+              Photo Quota &amp; Test Duration Audit
+            </h4>
+          </div>
+          {(detail.missingPhotoPenalty || 0) > 0 ? (
+            <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontWeight: 700, fontSize: '0.8rem' }}>
+              🚨 +{Math.round(detail.missingPhotoPenalty)} Risk Penalty Applied
+            </span>
+          ) : (
+            <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.3)', fontWeight: 700, fontSize: '0.8rem' }}>
+              ✓ 100% Full Quota Satisfied
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginTop: '0.75rem' }}>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Active Duration</div>
+            <strong style={{ fontSize: '1.1rem', color: 'white' }}>{detail.durationMinutes ?? 0} mins</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Based on start to end time</div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Expected Photos (@ 5s interval)</div>
+            <strong style={{ fontSize: '1.1rem', color: 'var(--color-primary)' }}>{detail.expectedPhotoCount ?? 0} total</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              {detail.expectedLaptopPhotos ?? 0} laptop + {detail.expectedMobilePhotos ?? 0} mobile
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Received Photos</div>
+            <strong style={{ fontSize: '1.1rem', color: 'white' }}>{detail.photoCount ?? 0} uploads</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              {detail.laptopPhotosCount ?? 0} laptop + {detail.mobilePhotosCount ?? 0} mobile
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Quota Coverage Rate</div>
+            <strong style={{ fontSize: '1.1rem', color: (detail.photoCoveragePercentage ?? 100) >= 90 ? '#34d399' : (detail.photoCoveragePercentage ?? 100) >= 70 ? '#fbbf24' : '#f87171' }}>
+              {Math.round(detail.photoCoveragePercentage ?? 100)}%
+            </strong>
+            <div style={{ fontSize: '0.72rem', color: (detail.missingPhotoPenalty || 0) > 0 ? '#f87171' : '#34d399' }}>
+              {(detail.missingPhotoPenalty || 0) > 0 
+                ? `${Math.round(100 - (detail.photoCoveragePercentage ?? 100))}% deficit (+100 risk / 10%)`
+                : 'Zero photo gaps'}
+            </div>
+          </div>
+        </div>
+
+        {/* Progress bar */}
+        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', marginTop: '1rem', overflow: 'hidden' }}>
+          <div style={{ 
+            width: `${Math.min(100, Math.max(0, detail.photoCoveragePercentage ?? 100))}%`, 
+            height: '100%', 
+            background: (detail.photoCoveragePercentage ?? 100) >= 90 ? 'var(--color-success)' : (detail.photoCoveragePercentage ?? 100) >= 70 ? 'var(--color-warning)' : 'var(--color-danger)',
+            transition: 'width 0.3s ease'
+          }} />
         </div>
       </div>
 

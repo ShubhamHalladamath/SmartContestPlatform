@@ -287,6 +287,44 @@ def health():
 
 
 # ============================================================
+# IMMEDIATE DEMO PHOTO FACE VERIFICATION
+# ============================================================
+
+@app.post("/api/v1/verify-face")
+async def verify_face(
+    image_file: UploadFile = File(...)
+):
+    try:
+        frame = await read_image(image_file)
+        if frame is None:
+            return {"ok": False, "face_count": 0, "message": "Failed to decode image data"}
+
+        face_res = face_count.analyze(frame)
+        count = face_res.get("face_count")
+        if count is None or count == 0:
+            return {
+                "ok": False,
+                "face_count": 0,
+                "message": "Rejected: No face detected. Please face the camera directly in good lighting."
+            }
+        elif count == 1:
+            return {
+                "ok": True,
+                "face_count": 1,
+                "message": "Valid: Exactly one person detected."
+            }
+        else:
+            return {
+                "ok": False,
+                "face_count": count,
+                "message": f"Rejected: Multiple people ({count}) detected in frame. Exactly 1 person must be visible."
+            }
+    except Exception as exc:
+        return {"ok": False, "face_count": 0, "message": f"Verification error: {exc}"}
+
+
+
+# ============================================================
 # ENROLLMENT
 # ============================================================
 

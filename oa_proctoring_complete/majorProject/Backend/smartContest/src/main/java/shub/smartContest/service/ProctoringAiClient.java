@@ -77,6 +77,25 @@ public class ProctoringAiClient {
                 .block();
     }
 
+    /**
+     * Calls /api/v1/verify-face to verify that exactly one person is present in the demo photo.
+     */
+    public JsonNode verifySingleFace(byte[] imageBytes) {
+        MultipartBodyBuilder builder = new MultipartBodyBuilder();
+        builder.part("image_file", asResource(imageBytes, "verify.jpg"))
+                .contentType(MediaType.IMAGE_JPEG);
+
+        return webClient.post()
+                .uri("/api/v1/verify-face")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(BodyInserters.fromMultipartData(builder.build()))
+                .retrieve()
+                .bodyToMono(String.class)
+                .map(this::parseResponse)
+                .timeout(TIMEOUT)
+                .block();
+    }
+
     private JsonNode parseResponse(String responseBody) {
         try {
             return objectMapper.readTree(responseBody);

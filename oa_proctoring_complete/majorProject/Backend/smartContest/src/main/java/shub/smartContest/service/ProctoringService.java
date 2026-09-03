@@ -1,5 +1,6 @@
 package shub.smartContest.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shub.smartContest.dto.proctoring.*;
@@ -10,9 +11,7 @@ import shub.smartContest.repository.*;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,6 +27,8 @@ public class ProctoringService {
     private final ImageStorageService storageService;
     private final ProctoringAnalysisService analysisService;
     private final ProctoringKafkaProducer kafkaProducer;
+    private final SubmissionRepository submissionRepository;
+    private final ProctoringAiClient aiClient;
 
     public ProctoringService(ProctoringSessionRepository sessionRepository,
             ProctoringImageRepository imageRepository,
@@ -37,7 +38,9 @@ public class ProctoringService {
             UserRepository userRepository,
             ImageStorageService storageService,
             ProctoringAnalysisService analysisService,
-            ProctoringKafkaProducer kafkaProducer) {
+            ProctoringKafkaProducer kafkaProducer,
+            SubmissionRepository submissionRepository,
+            ProctoringAiClient aiClient) {
         this.sessionRepository = sessionRepository;
         this.imageRepository = imageRepository;
         this.eventRepository = eventRepository;
@@ -47,6 +50,8 @@ public class ProctoringService {
         this.storageService = storageService;
         this.analysisService = analysisService;
         this.kafkaProducer = kafkaProducer;
+        this.submissionRepository = submissionRepository;
+        this.aiClient = aiClient;
     }
 
     /**
@@ -95,6 +100,57 @@ public class ProctoringService {
         ProctoringSession session = sessionRepository.findByContestIdAndStudentId(contestId, studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("No active proctoring session found"));
         return mapToResponse(session);
+    }
+
+    /**
+     * Immediately verifies that a captured demo photo has exactly one face before accepting it.
+     */
+    public VerifyDemoPhotoResponse verifyDemoPhoto(VerifyDemoPhotoRequest request, Long studentId) {
+        if (request.getSessionId() != null) {
+            ProctoringSession session = sessionRepository.findById(request.getSessionId()).orElse(null);
+            if (session != null && !session.getStudentId().equals(studentId)) {
+                throw new ForbiddenException("Unauthorized session access");
+            }
+        }
+
+        if (request.getImage() == null || request.getImage().isBlank()) {
+            return VerifyDemoPhotoResponse.builder()
+                    .valid(false)
+                    .faceCount(0)
+                    .message("No image payload provided.")
+                    .build();
+        }
+
+        try {
+            String base64Str = request.getImage();
+            if (base64Str.contains(",")) {
+                base64Str = base64Str.split(",")[1];
+            }
+            byte[] imageBytes = java.util.Base64.getMimeDecoder().decode(base64Str);
+
+            JsonNode res = aiClient.verifySingleFace(imageBytes);
+            if (res != null) {
+                boolean ok = res.path("ok").asBoolean(false);
+                int faceCount = res.path("face_count").asInt(0);
+                String message = res.path("message").asText("Face verification completed.");
+                return VerifyDemoPhotoResponse.builder()
+                        .valid(ok)
+                        .faceCount(faceCount)
+                        .message(message)
+                        .build();
+            }
+            return VerifyDemoPhotoResponse.builder()
+                    .valid(false)
+                    .faceCount(0)
+                    .message("AI verification service unreachable.")
+                    .build();
+        } catch (Exception e) {
+            return VerifyDemoPhotoResponse.builder()
+                    .valid(false)
+                    .faceCount(0)
+                    .message("Verification error: " + e.getMessage())
+                    .build();
+        }
     }
 
     /**
@@ -512,12 +568,20 @@ public class ProctoringService {
     }
 
     /**
-     * Admin: Retrieves all student proctoring summaries for contest.
+     * Admin: Retrieves all student proctoring summaries for contest,
+     * ranked by composite score (Contest Score + Risk Score + Stage tier).
      */
     @Transactional(readOnly = true)
     public List<AdminProctoringSessionSummary> getContestProctoringSummaries(Long contestId) {
         List<ProctoringSession> sessions = sessionRepository.findByContestId(contestId);
-        return sessions.stream().map(session -> {
+        List<Submission> contestSubmissions = submissionRepository.findByContestId(contestId);
+        Contest contest = contestRepository.findById(contestId).orElse(null);
+        int scheduledDurationMinutes = (contest != null && contest.getDuration() != null) ? contest.getDuration() : 120;
+        
+        Map<Long, List<Submission>> submissionsByUser = contestSubmissions.stream()
+                .collect(Collectors.groupingBy(Submission::getUserId));
+
+        List<AdminProctoringSessionSummary> summaries = sessions.stream().map(session -> {
             User student = userRepository.findById(session.getStudentId()).orElse(null);
             String username = student != null ? student.getUsername() : "Unknown";
 
@@ -531,10 +595,83 @@ public class ProctoringService {
             boolean hasCompletedAnalysis = analyses.stream()
                     .anyMatch(a -> "COMPLETED".equals(a.getAnalysisStatus()));
 
-            double finalRiskScore = computeFinalRiskScore(analyses, events);
-            String aiStatus = hasCompletedAnalysis || !events.isEmpty()
+            // Duration and Photo Quota Computation
+            // Interval: 5 seconds per image (Laptop & Mobile) -> 12 images/min each -> 24 images/min total
+            int durationMinutes = 0;
+            int expectedLaptop = 0;
+            int expectedMobile = 0;
+            int expectedTotal = 0;
+            double coveragePct = 100.0;
+            double missingPhotoPenalty = 0.0;
+
+            if (session.getStartedAt() != null) {
+                LocalDateTime sessionEnd = session.getEndedAt() != null ? session.getEndedAt() : LocalDateTime.now();
+                long elapsedSeconds = Math.max(0, java.time.Duration.between(session.getStartedAt(), sessionEnd).getSeconds());
+                long maxContestSeconds = scheduledDurationMinutes * 60L;
+                long activeSeconds = Math.min(elapsedSeconds, maxContestSeconds);
+                durationMinutes = (int) Math.max(1, Math.round(activeSeconds / 60.0));
+
+                expectedLaptop = (int) (activeSeconds / 5);
+                expectedMobile = (int) (activeSeconds / 5);
+                expectedTotal = expectedLaptop + expectedMobile;
+
+                int actualPhotos = session.getPhotoCount() != null ? session.getPhotoCount() : 0;
+                if (expectedTotal > 0) {
+                    coveragePct = Math.min(100.0, Math.max(0.0, ((double) actualPhotos / (double) expectedTotal) * 100.0));
+                    coveragePct = Math.round(coveragePct * 10.0) / 10.0;
+                    double missingPct = Math.max(0.0, 100.0 - coveragePct);
+                    // For every 10% threshold missing, add +100 to risk score
+                    int missingTens = (int) Math.floor(missingPct / 10.0);
+                    missingPhotoPenalty = missingTens * 100.0;
+                }
+            }
+
+            double baseRisk = computeFinalRiskScore(analyses, events);
+            double rawRiskScore = baseRisk + missingPhotoPenalty;
+            double finalRiskScore = Math.round(rawRiskScore * 10.0) / 10.0;
+            String aiStatus = hasCompletedAnalysis || !events.isEmpty() || missingPhotoPenalty > 0
                     ? aiStatusForRisk(finalRiskScore)
                     : "PENDING";
+
+            // Contest performance computation
+            List<Submission> userSubs = submissionsByUser.getOrDefault(session.getStudentId(), Collections.emptyList());
+            Map<Long, Integer> maxScorePerProblem = new HashMap<>();
+            Set<Long> solvedProblems = new HashSet<>();
+            LocalDateTime lastSubTime = null;
+
+            for (Submission s : userSubs) {
+                if (s.getStatus() == SubmissionStatus.ACCEPTED) {
+                    solvedProblems.add(s.getProblemId());
+                }
+                int currentScore = s.getScore() != null ? s.getScore() : 0;
+                maxScorePerProblem.put(s.getProblemId(), Math.max(maxScorePerProblem.getOrDefault(s.getProblemId(), 0), currentScore));
+
+                if (s.getCreatedAt() != null) {
+                    if (lastSubTime == null || s.getCreatedAt().isAfter(lastSubTime)) {
+                        lastSubTime = s.getCreatedAt();
+                    }
+                }
+            }
+
+            int contestScore = maxScorePerProblem.values().stream().mapToInt(Integer::intValue).sum();
+            int problemsSolved = solvedProblems.size();
+            int submissionCount = userSubs.size();
+
+            // Stage Determination:
+            // Stage 1 (VERIFIED): Risk < 20%
+            // Stage 2 (UNDER_REVIEW): 20% <= Risk < 50%
+            // Stage 3 (HIGH_RISK): Risk >= 50%
+            String integrityStage;
+            if (finalRiskScore >= 50.0) {
+                integrityStage = "HIGH_RISK";
+            } else if (finalRiskScore >= 20.0) {
+                integrityStage = "UNDER_REVIEW";
+            } else {
+                integrityStage = "VERIFIED";
+            }
+
+            // Effective Score: Contest Score adjusted by Risk Score (Penalty = S * (R / 100))
+            double effectiveScore = Math.max(0.0, Math.round(contestScore * (1.0 - (finalRiskScore / 100.0)) * 10.0) / 10.0);
 
             return AdminProctoringSessionSummary.builder()
                     .sessionId(session.getId())
@@ -547,8 +684,118 @@ public class ProctoringService {
                     .violationsCount(violations)
                     .aiStatus(aiStatus)
                     .finalRiskScore(finalRiskScore)
+                    .contestScore(contestScore)
+                    .problemsSolved(problemsSolved)
+                    .submissionCount(submissionCount)
+                    .lastSubmissionTime(lastSubTime)
+                    .effectiveScore(effectiveScore)
+                    .integrityStage(integrityStage)
+                    .durationMinutes(durationMinutes)
+                    .expectedPhotoCount(expectedTotal)
+                    .expectedLaptopPhotos(expectedLaptop)
+                    .expectedMobilePhotos(expectedMobile)
+                    .photoCoveragePercentage(coveragePct)
+                    .missingPhotoPenalty(missingPhotoPenalty)
                     .build();
         }).collect(Collectors.toList());
+
+        if (summaries.isEmpty()) {
+            return summaries;
+        }
+
+        // 1. Calculate traditional Contest Rank (Score desc, Solved desc, LastSubTime asc, Username asc)
+        List<AdminProctoringSessionSummary> contestRankSorted = new ArrayList<>(summaries);
+        contestRankSorted.sort((a, b) -> {
+            int scoreCmp = Integer.compare(b.getContestScore() != null ? b.getContestScore() : 0, 
+                                           a.getContestScore() != null ? a.getContestScore() : 0);
+            if (scoreCmp != 0) return scoreCmp;
+
+            int solvedCmp = Integer.compare(b.getProblemsSolved() != null ? b.getProblemsSolved() : 0, 
+                                            a.getProblemsSolved() != null ? a.getProblemsSolved() : 0);
+            if (solvedCmp != 0) return solvedCmp;
+
+            if (a.getLastSubmissionTime() != null && b.getLastSubmissionTime() != null) {
+                int timeCmp = a.getLastSubmissionTime().compareTo(b.getLastSubmissionTime());
+                if (timeCmp != 0) return timeCmp;
+            } else if (a.getLastSubmissionTime() != null) {
+                return -1;
+            } else if (b.getLastSubmissionTime() != null) {
+                return 1;
+            }
+
+            return a.getStudentUsername().compareToIgnoreCase(b.getStudentUsername());
+        });
+
+        for (int i = 0; i < contestRankSorted.size(); i++) {
+            contestRankSorted.get(i).setContestRank(i + 1);
+        }
+
+        // Comparator for Composite evaluation
+        Comparator<AdminProctoringSessionSummary> compositeComparator = (a, b) -> {
+            // Stage precedence: VERIFIED (1) > UNDER_REVIEW (2) > HIGH_RISK (3)
+            int stageA = "VERIFIED".equals(a.getIntegrityStage()) ? 1 : ("UNDER_REVIEW".equals(a.getIntegrityStage()) ? 2 : 3);
+            int stageB = "VERIFIED".equals(b.getIntegrityStage()) ? 1 : ("UNDER_REVIEW".equals(b.getIntegrityStage()) ? 2 : 3);
+            if (stageA != stageB) return Integer.compare(stageA, stageB);
+
+            // Effective Score desc
+            int effCmp = Double.compare(b.getEffectiveScore() != null ? b.getEffectiveScore() : 0.0, 
+                                        a.getEffectiveScore() != null ? a.getEffectiveScore() : 0.0);
+            if (effCmp != 0) return effCmp;
+
+            // Raw Contest Score desc
+            int scoreCmp = Integer.compare(b.getContestScore() != null ? b.getContestScore() : 0, 
+                                           a.getContestScore() != null ? a.getContestScore() : 0);
+            if (scoreCmp != 0) return scoreCmp;
+
+            // Problems Solved desc
+            int solvedCmp = Integer.compare(b.getProblemsSolved() != null ? b.getProblemsSolved() : 0, 
+                                            a.getProblemsSolved() != null ? a.getProblemsSolved() : 0);
+            if (solvedCmp != 0) return solvedCmp;
+
+            // Violations count asc
+            int violCmp = Long.compare(a.getViolationsCount() != null ? a.getViolationsCount() : 0, 
+                                       b.getViolationsCount() != null ? b.getViolationsCount() : 0);
+            if (violCmp != 0) return violCmp;
+
+            // Risk Score asc
+            int riskCmp = Double.compare(a.getFinalRiskScore() != null ? a.getFinalRiskScore() : 0.0, 
+                                         b.getFinalRiskScore() != null ? b.getFinalRiskScore() : 0.0);
+            if (riskCmp != 0) return riskCmp;
+
+            if (a.getLastSubmissionTime() != null && b.getLastSubmissionTime() != null) {
+                int timeCmp = a.getLastSubmissionTime().compareTo(b.getLastSubmissionTime());
+                if (timeCmp != 0) return timeCmp;
+            } else if (a.getLastSubmissionTime() != null) {
+                return -1;
+            } else if (b.getLastSubmissionTime() != null) {
+                return 1;
+            }
+
+            return a.getStudentUsername().compareToIgnoreCase(b.getStudentUsername());
+        };
+
+        // 2. Calculate Composite Rank
+        List<AdminProctoringSessionSummary> compositeRankSorted = new ArrayList<>(summaries);
+        compositeRankSorted.sort(compositeComparator);
+        for (int i = 0; i < compositeRankSorted.size(); i++) {
+            compositeRankSorted.get(i).setCompositeRank(i + 1);
+        }
+
+        // 3. Calculate Stage Rank (Rank within specific Stage)
+        Map<String, List<AdminProctoringSessionSummary>> byStage = summaries.stream()
+                .collect(Collectors.groupingBy(AdminProctoringSessionSummary::getIntegrityStage));
+
+        for (Map.Entry<String, List<AdminProctoringSessionSummary>> entry : byStage.entrySet()) {
+            List<AdminProctoringSessionSummary> stageList = entry.getValue();
+            stageList.sort(compositeComparator);
+            for (int j = 0; j < stageList.size(); j++) {
+                stageList.get(j).setStageRank(j + 1);
+            }
+        }
+
+        // Return sorted by composite rank
+        summaries.sort(Comparator.comparing(AdminProctoringSessionSummary::getCompositeRank));
+        return summaries;
     }
 
     /**
@@ -614,7 +861,45 @@ public class ProctoringService {
             return Double.compare(scoreB, scoreA);
         });
 
-        double finalRiskScore = computeFinalRiskScore(analyses, events);
+        // Fetch contest metrics, quota penalties, and ranking for this student
+        List<AdminProctoringSessionSummary> contestSummaries = getContestProctoringSummaries(session.getContestId());
+        AdminProctoringSessionSummary matchingSummary = contestSummaries.stream()
+                .filter(s -> s.getSessionId().equals(sessionId))
+                .findFirst()
+                .orElse(null);
+
+        double finalRiskScore = matchingSummary != null && matchingSummary.getFinalRiskScore() != null 
+                ? matchingSummary.getFinalRiskScore() 
+                : Math.round(computeFinalRiskScore(analyses, events) * 10.0) / 10.0;
+
+        Integer contestScore = matchingSummary != null ? matchingSummary.getContestScore() : 0;
+        Integer problemsSolved = matchingSummary != null ? matchingSummary.getProblemsSolved() : 0;
+        Integer submissionCount = matchingSummary != null ? matchingSummary.getSubmissionCount() : 0;
+        LocalDateTime lastSubmissionTime = matchingSummary != null ? matchingSummary.getLastSubmissionTime() : null;
+        Double effectiveScore = matchingSummary != null ? matchingSummary.getEffectiveScore() : 0.0;
+        Integer contestRank = matchingSummary != null ? matchingSummary.getContestRank() : 1;
+        Integer compositeRank = matchingSummary != null ? matchingSummary.getCompositeRank() : 1;
+        String integrityStage = matchingSummary != null ? matchingSummary.getIntegrityStage() : "VERIFIED";
+        Integer stageRank = matchingSummary != null ? matchingSummary.getStageRank() : 1;
+        Integer durationMinutes = matchingSummary != null ? matchingSummary.getDurationMinutes() : 0;
+        Integer expectedPhotoCount = matchingSummary != null ? matchingSummary.getExpectedPhotoCount() : 0;
+        Integer expectedLaptopPhotos = matchingSummary != null ? matchingSummary.getExpectedLaptopPhotos() : 0;
+        Integer expectedMobilePhotos = matchingSummary != null ? matchingSummary.getExpectedMobilePhotos() : 0;
+        Double photoCoveragePercentage = matchingSummary != null ? matchingSummary.getPhotoCoveragePercentage() : 100.0;
+        Double missingPhotoPenalty = matchingSummary != null ? matchingSummary.getMissingPhotoPenalty() : 0.0;
+
+        if (missingPhotoPenalty != null && missingPhotoPenalty > 0) {
+            events.add(0, ProctoringEvent.builder()
+                    .sessionId(session.getId())
+                    .studentId(session.getStudentId())
+                    .contestId(session.getContestId())
+                    .eventType("PHOTO_QUOTA_PENALTY")
+                    .metadata(String.format("Expected %d photos for %dm test duration (received %d, %.1f%% coverage) -> +%.0f Missing Photo Risk Penalty applied",
+                            expectedPhotoCount, durationMinutes, session.getPhotoCount() != null ? session.getPhotoCount() : 0,
+                            photoCoveragePercentage, missingPhotoPenalty))
+                    .eventTime(session.getEndedAt() != null ? session.getEndedAt() : LocalDateTime.now())
+                    .build());
+        }
 
         return AdminProctoringSessionDetail.builder()
                 .sessionId(session.getId())
@@ -631,6 +916,21 @@ public class ProctoringService {
                 .mobilePhotosCount(mobileCount)
                 .finalRiskScore(finalRiskScore)
                 .aiStatus(aiStatusForRisk(finalRiskScore))
+                .contestScore(contestScore)
+                .problemsSolved(problemsSolved)
+                .submissionCount(submissionCount)
+                .lastSubmissionTime(lastSubmissionTime)
+                .effectiveScore(effectiveScore)
+                .contestRank(contestRank)
+                .compositeRank(compositeRank)
+                .integrityStage(integrityStage)
+                .stageRank(stageRank)
+                .durationMinutes(durationMinutes)
+                .expectedPhotoCount(expectedPhotoCount)
+                .expectedLaptopPhotos(expectedLaptopPhotos)
+                .expectedMobilePhotos(expectedMobilePhotos)
+                .photoCoveragePercentage(photoCoveragePercentage)
+                .missingPhotoPenalty(missingPhotoPenalty)
                 .images(imgDetails)
                 .events(events)
                 .build();

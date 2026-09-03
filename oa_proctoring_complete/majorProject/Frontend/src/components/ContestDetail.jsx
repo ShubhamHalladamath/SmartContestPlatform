@@ -32,6 +32,9 @@ export default function ContestDetail() {
   const [proctoringSession, setProctoringSession] = useState(null);
   const [proctoringState, setProctoringState] = useState('NONE'); // 'NONE' | 'SETUP_INTRO' | 'DEMO_PHOTOS' | 'LIVENESS_CHALLENGE' | 'WAITING_FOR_MOBILE' | 'READY' | 'ACTIVE' | 'COMPLETED'
   const [demoPhotos, setDemoPhotos] = useState([]);
+  const [verifyingDemoPhoto, setVerifyingDemoPhoto] = useState(false);
+  const [demoVerificationError, setDemoVerificationError] = useState('');
+  const [demoVerificationSuccess, setDemoVerificationSuccess] = useState('');
   const [cameraStatus, setCameraStatus] = useState('Closed');
   const [livenessStep, setLivenessStep] = useState('BLINK'); // 'BLINK' | 'HEAD_TURN' | 'CONFIRMED'
   const [audioStatus, setAudioStatus] = useState('Inactive'); // 'Inactive' | 'Active' | 'Speech Detected'
@@ -306,8 +309,8 @@ export default function ContestDetail() {
     }
   };
 
-  const handleCaptureDemoPhoto = () => {
-    if (!videoRef.current || !canvasRef.current) return;
+  const handleCaptureDemoPhoto = async () => {
+    if (!videoRef.current || !canvasRef.current || verifyingDemoPhoto) return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
@@ -317,11 +320,36 @@ export default function ContestDetail() {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
 
-    const updated = [...demoPhotos, dataUrl];
-    setDemoPhotos(updated);
+    setVerifyingDemoPhoto(true);
+    setDemoVerificationError('');
+    setDemoVerificationSuccess('');
 
-    if (updated.length === 5) {
-      uploadDemoPhotos(updated);
+    try {
+      // Immediate AI face verification: ensure exactly 1 person is visible
+      const res = await api.post('/api/proctoring/verify-demo-photo', {
+        sessionId: proctoringSession?.id,
+        image: dataUrl
+      });
+
+      if (res.data && res.data.valid) {
+        const photoNum = demoPhotos.length + 1;
+        setDemoVerificationSuccess(`✓ Photo ${photoNum} Accepted: Exactly 1 person detected.`);
+        const updated = [...demoPhotos, dataUrl];
+        setDemoPhotos(updated);
+
+        if (updated.length === 5) {
+          setTimeout(() => {
+            uploadDemoPhotos(updated);
+          }, 500);
+        }
+      } else {
+        const errMsg = res.data?.message || 'Verification rejected: Exactly 1 person must be visible in frame.';
+        setDemoVerificationError(`❌ ${errMsg}`);
+      }
+    } catch (err) {
+      setDemoVerificationError('Verification failed. Please ensure your face is well-lit and facing the camera.');
+    } finally {
+      setVerifyingDemoPhoto(false);
     }
   };
 
@@ -337,7 +365,8 @@ export default function ContestDetail() {
       setProctoringState('LIVENESS_CHALLENGE');
       setLivenessStep('BLINK');
     } catch (err) {
-      alert('Failed to upload verification photos. Please retry.');
+      const serverMsg = err.response?.data?.message || 'Failed to upload verification photos. Please retry.';
+      setDemoVerificationError(`❌ ${serverMsg}`);
       setDemoPhotos([]);
     } finally {
       setLoading(false);
@@ -1403,12 +1432,12 @@ export default function ContestDetail() {
         {proctoringState === 'DEMO_PHOTOS' && (
           <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
             <h3 style={{ marginBottom: '0.5rem', fontSize: '1.3rem' }}>Laptop Camera Verification</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
-              Demo Photo: <strong>{demoPhotos.length + 1} / 5</strong>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+              Photo: <strong>{Math.min(5, demoPhotos.length + 1)} / 5</strong> • Exactly 1 person must be visible in frame
             </p>
 
             {/* Webcam video feed */}
-            <div style={{ width: '100%', height: '260px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+            <div style={{ width: '100%', height: '260px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.25rem' }}>
               <video 
                 ref={videoRef} 
                 autoPlay 
@@ -1421,24 +1450,78 @@ export default function ContestDetail() {
               <span style={{ position: 'absolute', bottom: '10px', left: '10px', background: 'rgba(0,0,0,0.6)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', color: 'white' }}>
                 Camera Status: {cameraStatus}
               </span>
+
+              {verifyingDemoPhoto && (
+                <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#60a5fa' }}>
+                  <RefreshCw className="spinner" size={28} style={{ animation: 'spin 1.5s linear infinite' }} />
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>AI Verifying Single Person in Frame...</span>
+                </div>
+              )}
             </div>
+
+            {/* Verification Error Alert */}
+            {demoVerificationError && (
+              <div style={{ 
+                background: 'rgba(239, 68, 68, 0.15)', 
+                border: '1px solid rgba(239, 68, 68, 0.3)', 
+                color: '#f87171', 
+                borderRadius: '6px', 
+                padding: '0.6rem 0.85rem', 
+                fontSize: '0.85rem', 
+                marginBottom: '1rem',
+                textAlign: 'left',
+                fontWeight: 600
+              }}>
+                {demoVerificationError}
+              </div>
+            )}
+
+            {/* Verification Success Alert */}
+            {demoVerificationSuccess && !demoVerificationError && (
+              <div style={{ 
+                background: 'rgba(16, 185, 129, 0.15)', 
+                border: '1px solid rgba(16, 185, 129, 0.3)', 
+                color: '#34d399', 
+                borderRadius: '6px', 
+                padding: '0.6rem 0.85rem', 
+                fontSize: '0.85rem', 
+                marginBottom: '1rem',
+                textAlign: 'left',
+                fontWeight: 600
+              }}>
+                {demoVerificationSuccess}
+              </div>
+            )}
 
             {/* Photo capture button */}
             <button 
               className="btn btn-primary" 
               onClick={handleCaptureDemoPhoto} 
-              disabled={cameraStatus !== 'Ready'} 
-              style={{ width: '100%', padding: '0.85rem' }}
+              disabled={cameraStatus !== 'Ready' || verifyingDemoPhoto || demoPhotos.length >= 5} 
+              style={{ width: '100%', padding: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
             >
-              <Camera size={16} /> Capture Photo {demoPhotos.length + 1}
+              {verifyingDemoPhoto ? (
+                <>
+                  <RefreshCw className="spinner" size={16} style={{ animation: 'spin 1.5s linear infinite' }} />
+                  <span>Verifying Single Person...</span>
+                </>
+              ) : (
+                <>
+                  <Camera size={16} />
+                  <span>Capture &amp; Verify Photo {demoPhotos.length + 1}</span>
+                </>
+              )}
             </button>
 
             {/* Small thumbnails of captured photos */}
             {demoPhotos.length > 0 && (
-              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.25rem' }}>
                 {demoPhotos.map((ph, idx) => (
-                  <div key={idx} style={{ width: '60px', height: '45px', border: '1px solid var(--color-success)', borderRadius: '4px', overflow: 'hidden' }}>
+                  <div key={idx} style={{ position: 'relative', width: '60px', height: '45px', border: '2px solid var(--color-success)', borderRadius: '4px', overflow: 'hidden' }}>
                     <img src={ph} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '0.65rem', background: 'rgba(0,0,0,0.7)', color: '#34d399', borderRadius: '2px', padding: '0 2px' }}>
+                      #{idx + 1}
+                    </span>
                   </div>
                 ))}
               </div>

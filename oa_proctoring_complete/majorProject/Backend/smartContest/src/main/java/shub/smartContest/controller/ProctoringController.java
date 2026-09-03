@@ -38,6 +38,12 @@ public class ProctoringController {
         return ResponseEntity.ok(proctoringService.getActiveSession(contestId, user.getId()));
     }
 
+    @PostMapping("/verify-demo-photo")
+    public ResponseEntity<VerifyDemoPhotoResponse> verifyDemoPhoto(@RequestBody VerifyDemoPhotoRequest request) {
+        User user = getAuthenticatedUser();
+        return ResponseEntity.ok(proctoringService.verifyDemoPhoto(request, user.getId()));
+    }
+
     @PostMapping("/demo-photos")
     public ResponseEntity<Void> uploadDemoPhotos(@RequestBody DemoPhotosRequest request) {
         User user = getAuthenticatedUser();

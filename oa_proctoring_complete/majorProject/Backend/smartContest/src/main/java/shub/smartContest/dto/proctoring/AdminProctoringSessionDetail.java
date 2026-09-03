@@ -24,6 +24,21 @@ public class AdminProctoringSessionDetail {
     private Integer mobilePhotosCount;
     private Double finalRiskScore;
     private String aiStatus;
+    private Integer contestScore;
+    private Integer problemsSolved;
+    private Integer submissionCount;
+    private LocalDateTime lastSubmissionTime;
+    private Double effectiveScore;
+    private Integer contestRank;
+    private Integer compositeRank;
+    private String integrityStage;
+    private Integer stageRank;
+    private Integer durationMinutes;
+    private Integer expectedPhotoCount;
+    private Integer expectedLaptopPhotos;
+    private Integer expectedMobilePhotos;
+    private Double photoCoveragePercentage;
+    private Double missingPhotoPenalty;
     private List<AdminImageDetail> images;
     private List<ProctoringEvent> events;
 }
