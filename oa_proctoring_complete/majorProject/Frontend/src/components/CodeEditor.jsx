@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Send, CheckCircle, XCircle, Loader2, Code2 } from 'lucide-react';
+import Editor from '@monaco-editor/react';
+import { Play, Send, CheckCircle, XCircle, Loader2, Code2, RotateCcw } from 'lucide-react';
 import api from '../utils/api';
 
 const LANGUAGES = [
-  { id: 62, name: 'Java (JDK 17)' },
-  { id: 71, name: 'Python (3.8.1)' },
-  { id: 54, name: 'C++ (GCC 9.2.0)' },
-  { id: 63, name: 'JavaScript (Node.js 12.14.0)' }
+  { id: 62, name: 'Java (JDK 17)', monacoLang: 'java' },
+  { id: 71, name: 'Python (3.8.1)', monacoLang: 'python' },
+  { id: 54, name: 'C++ (GCC 9.2.0)', monacoLang: 'cpp' },
+  { id: 63, name: 'JavaScript (Node.js 12.14.0)', monacoLang: 'javascript' }
 ];
 
 const DEFAULT_TEMPLATES = {
@@ -26,9 +27,21 @@ export default function CodeEditor({ problemId, contestId }) {
   const [error, setError] = useState('');
   const [selectedTestCaseIdx, setSelectedTestCaseIdx] = useState(null);
 
+  const currentLang = LANGUAGES.find(l => l.id === languageId) || LANGUAGES[0];
+
+  const getStorageKey = (pId, lId) => `smart_contest_${contestId || 'active'}_problem_${pId}_lang_${lId}`;
+
+  // Load cached code or template on problem/language change
   useEffect(() => {
-    setSourceCode(DEFAULT_TEMPLATES[languageId]);
-  }, [languageId]);
+    if (!problemId) return;
+    const key = getStorageKey(problemId, languageId);
+    const cached = localStorage.getItem(key);
+    if (cached !== null) {
+      setSourceCode(cached);
+    } else {
+      setSourceCode(DEFAULT_TEMPLATES[languageId] || '');
+    }
+  }, [problemId, languageId, contestId]);
 
   // Clean state when problem changes
   useEffect(() => {
@@ -36,7 +49,32 @@ export default function CodeEditor({ problemId, contestId }) {
     setJudgingStatus(null);
     setSubmissionId(null);
     setSelectedTestCaseIdx(null);
+    setError('');
   }, [problemId]);
+
+  const handleCodeChange = (newVal) => {
+    const val = newVal ?? '';
+    setSourceCode(val);
+    if (problemId) {
+      const key = getStorageKey(problemId, languageId);
+      try {
+        localStorage.setItem(key, val);
+      } catch (e) {}
+    }
+  };
+
+  const handleResetTemplate = () => {
+    if (window.confirm('Reset code to standard boilerplate template? Any unsaved edits will be cleared.')) {
+      const defaultCode = DEFAULT_TEMPLATES[languageId] || '';
+      setSourceCode(defaultCode);
+      if (problemId) {
+        const key = getStorageKey(problemId, languageId);
+        try {
+          localStorage.setItem(key, defaultCode);
+        } catch (e) {}
+      }
+    }
+  };
 
   const handleSubmit = async () => {
     if (!sourceCode.trim()) {
@@ -104,15 +142,36 @@ export default function CodeEditor({ problemId, contestId }) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Editor Options Bar */}
       <div style={{ padding: '0.5rem 1rem', background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Code2 size={16} style={{ color: 'var(--color-primary)' }} />
-          <select 
-            value={languageId} 
-            onChange={(e) => setLanguageId(Number(e.target.value))}
-            style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', color: 'white', padding: '0.3rem 0.6rem', borderRadius: '4px', fontSize: '0.85rem' }}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Code2 size={16} style={{ color: 'var(--color-primary)' }} />
+            <select 
+              value={languageId} 
+              onChange={(e) => setLanguageId(Number(e.target.value))}
+              style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', color: 'white', padding: '0.3rem 0.6rem', borderRadius: '4px', fontSize: '0.85rem', cursor: 'pointer' }}
+            >
+              {LANGUAGES.map(lang => <option key={lang.id} value={lang.id}>{lang.name}</option>)}
+            </select>
+          </div>
+
+          <button
+            onClick={handleResetTemplate}
+            title="Reset code to standard boilerplate"
+            style={{
+              background: 'transparent',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-secondary)',
+              padding: '0.3rem 0.6rem',
+              borderRadius: '4px',
+              fontSize: '0.8rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}
           >
-            {LANGUAGES.map(lang => <option key={lang.id} value={lang.id}>{lang.name}</option>)}
-          </select>
+            <RotateCcw size={12} /> Reset
+          </button>
         </div>
 
         <button className="btn btn-primary" onClick={handleSubmit} disabled={submitting} style={{ padding: '0.4rem 1.25rem', fontSize: '0.85rem' }}>
@@ -128,22 +187,34 @@ export default function CodeEditor({ problemId, contestId }) {
         </button>
       </div>
 
-      {/* Code Input Area */}
-      <div style={{ flex: 1, position: 'relative' }}>
-        <textarea
+      {/* Code Input Area - Monaco Editor */}
+      <div style={{ flex: 1, position: 'relative', minHeight: '300px' }}>
+        <Editor
+          height="100%"
+          language={currentLang.monacoLang}
+          theme="vs-dark"
           value={sourceCode}
-          onChange={(e) => setSourceCode(e.target.value)}
-          style={{
-            width: '100%',
-            height: '100%',
-            background: 'var(--bg-tertiary)',
-            color: 'var(--text-primary)',
-            fontFamily: 'JetBrains Mono, monospace',
-            fontSize: '0.95rem',
-            padding: '1.25rem',
-            border: 'none',
-            outline: 'none',
-            resize: 'none'
+          onChange={handleCodeChange}
+          loading={
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+              Loading Code Editor...
+            </div>
+          }
+          options={{
+            fontSize: 14,
+            fontFamily: "'JetBrains Mono', Consolas, Monaco, monospace",
+            minimap: { enabled: false },
+            lineNumbers: 'on',
+            scrollBeyondLastLine: false,
+            automaticLayout: true,
+            tabSize: 4,
+            wordWrap: 'on',
+            readOnly: submitting,
+            cursorBlinking: 'smooth',
+            cursorSmoothCaretAnimation: 'on',
+            autoClosingBrackets: 'always',
+            autoClosingQuotes: 'always',
+            formatOnType: true
           }}
         />
       </div>

@@ -29,6 +29,7 @@ export default function ContestDetail() {
   const toastTimeoutRef = useRef(null);
   
   // Proctoring States
+  const [showEndModal, setShowEndModal] = useState(false);
   const [proctoringSession, setProctoringSession] = useState(null);
   const [proctoringState, setProctoringState] = useState('NONE'); // 'NONE' | 'SETUP_INTRO' | 'DEMO_PHOTOS' | 'LIVENESS_CHALLENGE' | 'WAITING_FOR_MOBILE' | 'READY' | 'ACTIVE' | 'COMPLETED'
   const [demoPhotos, setDemoPhotos] = useState([]);
@@ -175,6 +176,7 @@ export default function ContestDetail() {
         if (enrollRes.data.status === 'COMPLETED') {
           setProctoringState('COMPLETED');
           setTimeRemaining('Completed');
+          setLoading(false);
           return;
         }
 
@@ -185,6 +187,7 @@ export default function ContestDetail() {
             if (sessionRes.data.status === 'ENDED' || sessionRes.data.status === 'EXPIRED') {
               setProctoringState('COMPLETED');
               setTimeRemaining('Completed');
+              setLoading(false);
               return;
             }
           } catch (e) {}
@@ -199,6 +202,7 @@ export default function ContestDetail() {
             await api.post(`/api/contests/${contestId}/finish`).catch(() => {});
             setProctoringState('COMPLETED');
             setTimeRemaining('Completed');
+            setLoading(false);
             return;
           }
 
@@ -948,14 +952,12 @@ export default function ContestDetail() {
     }
   };
 
-  const handleEndContest = async () => {
-    if (window.confirm('Are you sure you want to submit and end your contest? You will not be able to return to the workspace.')) {
-      await executeEndContest();
-    }
+  const handleEndContest = () => {
+    setShowEndModal(true);
   };
 
-  const handleExitContest = async () => {
-    await handleEndContest();
+  const handleExitContest = () => {
+    setShowEndModal(true);
   };
 
   const executeEndContest = async () => {
@@ -981,12 +983,15 @@ export default function ContestDetail() {
       }
 
       setIsTabLocked(false);
+      setShowEndModal(false);
       setProctoringState('COMPLETED');
     } catch (err) {
       console.error('Failed to end contest:', err);
       cleanupAllLoops();
       stopCamera();
       stopAudioMonitoring();
+      setIsTabLocked(false);
+      setShowEndModal(false);
       setProctoringState('COMPLETED');
     } finally {
       setLoading(false);
@@ -1054,30 +1059,30 @@ export default function ContestDetail() {
             </div>
 
             <h2 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
-              Contest Completed
+              Contest Submitted &amp; Ended
             </h2>
             
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-              You have completed and submitted <strong>{contest?.title || 'this contest'}</strong>. Re-entry into the workspace or proctoring session is blocked.
+              Your submissions for <strong>{contest?.title || 'this contest'}</strong> have been recorded and your proctoring session is finalized.
             </p>
 
             <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
-                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED</span>
+                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED &amp; SUBMITTED</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
-                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED & ARCHIVED</span>
+                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED &amp; ARCHIVED</span>
               </div>
             </div>
 
             <button 
               className="btn btn-primary" 
               onClick={() => navigate('/contests')}
-              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600 }}
+              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
             >
-              Back to Contests List
+              <ArrowLeft size={18} /> Go to Dashboard
             </button>
           </div>
         </div>
@@ -1360,12 +1365,70 @@ export default function ContestDetail() {
 
                 <button 
                   className="btn btn-danger"
-                  onClick={async () => {
-                    await executeEndContest();
-                  }}
+                  onClick={() => setShowEndModal(true)}
                   style={{ width: '100%', padding: '0.85rem', fontSize: '0.95rem', fontWeight: 600, background: 'rgba(239, 68, 68, 0.15)', border: '1px solid var(--color-danger)', color: 'var(--color-danger)' }}
                 >
-                  ⏹ Submit & End Contest Now
+                  ⏹ Submit &amp; End Contest Now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* End Contest Confirmation Modal */}
+        {showEndModal && (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 999999,
+            background: 'rgba(0, 0, 0, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.5rem',
+            backdropFilter: 'blur(6px)'
+          }}>
+            <div className="glass-card" style={{
+              maxWidth: '460px',
+              width: '100%',
+              textAlign: 'center',
+              padding: '2.25rem 2rem',
+              border: '1px solid var(--border-color)',
+              animation: 'slideUp 0.3s ease-out'
+            }}>
+              <AlertTriangle size={52} style={{ color: 'var(--color-warning)', margin: '0 auto 1.25rem' }} />
+              <h3 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
+                Are you sure you want to end?
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: '1.6', marginBottom: '1.75rem' }}>
+                Ending the contest will finalize and seal your proctoring session and submit your code. You will not be able to re-enter this contest.
+              </p>
+              <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setShowEndModal(false)}
+                  style={{ flex: 1, padding: '0.8rem', fontWeight: 600 }}
+                >
+                  Cancel, Keep Working
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={async () => {
+                    setShowEndModal(false);
+                    await executeEndContest();
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '0.8rem',
+                    fontWeight: 600,
+                    background: 'var(--color-danger)',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: 'var(--radius-sm)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Yes, Submit &amp; End
                 </button>
               </div>
             </div>
