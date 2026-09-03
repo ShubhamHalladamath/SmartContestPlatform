@@ -86,9 +86,9 @@ def _check_gaze(landmarks, width, height):
         w_right = max(1.0, abs(right_outer[0] - right_inner[0]))
         ratio_right = (right_iris[0] - min(right_outer[0], right_inner[0])) / w_right
 
-        avg_ratio = (ratio_left + ratio_right) / 2.0
+        avg_ratio = float((ratio_left + ratio_right) / 2.0)
         # If eyes are turned sharply left (< 0.28) or sharply right (> 0.72)
-        is_gaze_away = avg_ratio < 0.28 or avg_ratio > 0.72
+        is_gaze_away = bool(avg_ratio < 0.28 or avg_ratio > 0.72)
         return is_gaze_away
     except Exception:
         return False
@@ -210,13 +210,13 @@ def analyze(frame, session_id: str = None):
 
     return {
         "status": "ok",
-        "face_count": 1,
-        "ear": round(float(ear), 4),
-        "yaw": round(float(yaw), 2),
-        "pitch": round(float(pitch), 2),
-        "gaze_away": gaze_away,
+        "face_count": int(1),
+        "ear": float(round(float(ear), 4)),
+        "yaw": float(round(float(yaw), 2)),
+        "pitch": float(round(float(pitch), 2)),
+        "gaze_away": bool(gaze_away),
         "eye_closed": bool(ear < settings.blink_ear_threshold),
-        "static_photo_spoof": static_spoof,
+        "static_photo_spoof": bool(static_spoof),
     }
 
 

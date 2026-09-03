@@ -22,6 +22,17 @@ from fastapi.responses import (
     FileResponse
 )
 
+def _json_clean(obj):
+    if hasattr(obj, 'tolist'):
+        return obj.tolist()
+    if hasattr(obj, 'item'):
+        return obj.item()
+    if isinstance(obj, dict):
+        return {k: _json_clean(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_clean(v) for v in obj]
+    return obj
+
 from .config import get_settings
 
 from .database import (
@@ -942,7 +953,8 @@ async def tick(
             "head_position":
                 (
                     head_position.analyze(
-                        laptop
+                        laptop,
+                        cached_liveness_result=current_liveness
                     )
                     if settings.enable_head_position
                     else {
@@ -1167,7 +1179,7 @@ async def tick(
     # RESPONSE
     # ========================================================
 
-    return {
+    return _json_clean({
 
         "ok":
             True,
@@ -1193,7 +1205,7 @@ async def tick(
         "audio":
             audio_result,
 
-    }
+    })
 
 
 # ============================================================

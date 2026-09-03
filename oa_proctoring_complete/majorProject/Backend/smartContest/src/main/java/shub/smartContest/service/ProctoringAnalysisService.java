@@ -194,6 +194,15 @@ public class ProctoringAnalysisService {
         if (isOk(headPosition) && headPosition.path("looking_away").asBoolean(false)) {
             risk += 15;
             violations.add("Candidate looking away from the screen");
+        } else if (Boolean.TRUE.equals(faceDetected) && "invalid_face_count".equals(headPosition.path("status").asText(""))) {
+            risk += 15;
+            violations.add("Candidate looking away from the screen (head turned away)");
+        }
+
+        JsonNode liveness = laptop.path("liveness");
+        if (liveness.path("current_frame").path("static_photo_spoof").asBoolean(false)) {
+            risk += 60;
+            violations.add("Static photo spoof detected (zero micro-movement across consecutive frames)");
         }
 
         return build(risk, violations, faceDetected, multipleFaces, phoneDetected, laptop);

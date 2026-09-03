@@ -34,8 +34,8 @@ def analyze(frame, yaw_threshold=None, cached_liveness_result=None):
 
     return {
         "status": "ok",
-        "yaw": round(yaw, 2),
-        "pitch": round(pitch, 2),
+        "yaw": float(round(float(yaw), 2)),
+        "pitch": float(round(float(pitch), 2)),
         "gaze_away": bool(gaze_away),
         "looking_away": bool(is_looking_away),
     }
