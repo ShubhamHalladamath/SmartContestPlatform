@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star } from 'lucide-react';
+import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star, BarChart3 } from 'lucide-react';
 import api from '../utils/api';
+import { IndividualAnalytics } from './ProctoringCharts';
 
 const DEVICE_LABELS = {
   LAPTOP: { label: 'Laptop Camera', icon: Monitor, color: 'var(--color-primary)' },
@@ -33,6 +34,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
   const [showAllViolations, setShowAllViolations] = useState(false);
   const [showAllTranscripts, setShowAllTranscripts] = useState(false);
   const [showAllLogs, setShowAllLogs] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
 
   useEffect(() => {
     fetchSessionDetails();
@@ -798,6 +800,43 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
                 })}
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* Analytics Charts Toggle */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <button
+          className="btn btn-secondary"
+          onClick={() => setShowAnalytics(!showAnalytics)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '0.6rem 1.25rem',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            background: showAnalytics
+              ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(168, 85, 247, 0.1) 100%)'
+              : 'rgba(18, 18, 30, 0.75)',
+            border: showAnalytics
+              ? '1px solid rgba(99, 102, 241, 0.4)'
+              : '1px solid rgba(255, 255, 255, 0.06)',
+            borderRadius: '10px',
+            color: showAnalytics ? '#818cf8' : 'var(--text-secondary)',
+            cursor: 'pointer',
+            transition: 'all 0.3s ease',
+            width: 'fit-content',
+          }}
+        >
+          <BarChart3 size={18} />
+          {showAnalytics ? '📊 Hide Analytics Charts' : '📊 Show Analytics Charts'}
+          {showAnalytics ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+
+        {showAnalytics && (
+          <div style={{ animation: 'fadeIn 0.4s ease-out' }}>
+            <IndividualAnalytics sessionId={sessionId} />
           </div>
         )}
       </div>

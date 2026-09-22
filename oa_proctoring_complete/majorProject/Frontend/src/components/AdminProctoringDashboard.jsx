@@ -4,10 +4,11 @@ import {
   RefreshCw, Eye, User2, Trophy, Star, 
   AlertTriangle, CheckCircle2, HelpCircle, ArrowUpDown, Search, 
   Sparkles, TrendingUp, Info, Check, X, Edit3, RotateCcw, Play, Calculator, Code2,
-  ArrowLeft
+  ArrowLeft, BarChart3
 } from 'lucide-react';
 import api from '../utils/api';
 import AdminProctoringDetails from './AdminProctoringDetails';
+import { ContestAnalytics } from './ProctoringCharts';
 
 const DEFAULT_FORMULA = 'contestScore * Math.max(0, (1 - riskScore / 100))';
 
@@ -47,7 +48,7 @@ const FORMULA_PRESETS = [
 export default function AdminProctoringDashboard() {
   const [contests, setContests] = useState([]);
   const [selectedContest, setSelectedContest] = useState(null);
-  const [activeTab, setActiveTab] = useState('rankings'); // 'rankings' | 'formula'
+  const [activeTab, setActiveTab] = useState('rankings'); // 'rankings' | 'formula' | 'analytics'
   const [students, setStudents] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -545,6 +546,20 @@ export default function AdminProctoringDashboard() {
               }}
             >
               <Calculator size={14} style={{ marginRight: '6px' }} /> Risk Formula &amp; Calculation Preview
+            </button>
+            <button
+              onClick={() => setActiveTab('analytics')}
+              className={`btn ${activeTab === 'analytics' ? 'btn-primary' : ''}`}
+              style={{
+                padding: '0.4rem 1rem',
+                fontSize: '0.85rem',
+                background: activeTab === 'analytics' ? 'var(--color-primary)' : 'transparent',
+                border: 'none',
+                color: activeTab === 'analytics' ? 'white' : 'var(--text-secondary)',
+                cursor: 'pointer'
+              }}
+            >
+              <BarChart3 size={14} style={{ marginRight: '6px' }} /> 📊 Analytics
             </button>
           </div>
 
@@ -1457,6 +1472,11 @@ export default function AdminProctoringDashboard() {
 
           </div>
         </div>
+      )}
+
+      {/* Tab 3 Content: Analytics Charts */}
+      {activeTab === 'analytics' && selectedContest && (
+        <ContestAnalytics contestId={selectedContest.id} />
       )}
 
     </div>
