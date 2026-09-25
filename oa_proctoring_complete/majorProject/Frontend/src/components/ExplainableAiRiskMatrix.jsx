@@ -99,6 +99,7 @@ export default function ExplainableAiRiskMatrix({ detail }) {
     let acousticPoints = 0;
     let dsaCheatingEvents = [];
     let cleanVoiceTranscripts = [];
+    let unauthorizedHardwareCount = 0;
 
     // --- 4. Client Forensics & Browser Integrity ---
     let forensicPoints = 0;
@@ -110,7 +111,10 @@ export default function ExplainableAiRiskMatrix({ detail }) {
 
     events.forEach(evt => {
       const type = evt.eventType;
-      if (type === 'VOICE_DSA_CHEATING') {
+      if (type === 'UNAUTHORIZED_HARDWARE_DISQUALIFIED' || type === 'UNAUTHORIZED_HARDWARE_DETECTED') {
+        hardwarePoints += 50;
+        unauthorizedHardwareCount++;
+      } else if (type === 'VOICE_DSA_CHEATING') {
         acousticPoints += 50;
         dsaCheatingEvents.push(evt);
       } else if (type.startsWith('VOICE_')) {
@@ -220,6 +224,7 @@ export default function ExplainableAiRiskMatrix({ detail }) {
           evidence: [
             { label: 'Secondary Smartphones Detected', value: `${phoneDetectedCount} instances`, ok: phoneDetectedCount === 0 },
             { label: 'Secondary Laptops / Displays', value: `${extraLaptopsCount} instances`, ok: extraLaptopsCount === 0 },
+            { label: 'Unauthorized Bluetooth / Peripherals', value: `${unauthorizedHardwareCount} detected`, ok: unauthorizedHardwareCount === 0 },
             { label: 'Additional Room Occupants', value: `${extraOccupantsCount} detected`, ok: extraOccupantsCount === 0 },
             { label: 'Dual-Angle Room Coverage', value: `${totalRoomFrames} synchronized frames`, ok: totalRoomFrames > 0 }
           ]

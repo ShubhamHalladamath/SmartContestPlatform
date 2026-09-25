@@ -541,12 +541,16 @@ public class ProctoringService {
             }
         }
 
-        // 2. Event penalties: Voice cheating adds +50, Code burst paste adds +20, etc.
+        // 2. Event penalties: Voice cheating adds +50, Unauthorized hardware adds +50, Code burst paste adds +20, etc.
         double eventPenalty = 0.0;
         if (events != null) {
             for (ProctoringEvent event : events) {
                 if ("VOICE_DSA_CHEATING".equals(event.getEventType())) {
                     eventPenalty += 50.0;
+                } else if ("UNAUTHORIZED_HARDWARE_DISQUALIFIED".equals(event.getEventType())) {
+                    eventPenalty += 50.0;
+                } else if ("UNAUTHORIZED_HARDWARE_DETECTED".equals(event.getEventType())) {
+                    eventPenalty += 30.0;
                 } else if ("CODE_BURST_PASTE".equals(event.getEventType())) {
                     eventPenalty += 20.0;
                 } else if ("TAB_SWITCH_DURATION".equals(event.getEventType())) {

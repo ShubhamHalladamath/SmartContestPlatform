@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { 
   ArrowLeft, Clock, Code, CheckCircle, AlertTriangle, Camera, Laptop, 
   Smartphone, Monitor, RefreshCw, CheckCircle2, ShieldAlert, LogOut,
-  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck
+  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck, Bluetooth, Usb
 } from 'lucide-react';
 import api from '../utils/api';
 import CodeEditor from './CodeEditor';
@@ -50,6 +50,13 @@ export default function ContestDetail() {
   const [mobileStatus, setMobileStatus] = useState('Disconnected');
   const [mobileDisconnected, setMobileDisconnected] = useState(false);
   const [uploadStats, setUploadStats] = useState({ success: 0, failed: 0 });
+  
+  // Peripheral & Bluetooth Hardware Security State
+  const [disallowedPeripherals, setDisallowedPeripherals] = useState([]);
+  const [isScanningHardware, setIsScanningHardware] = useState(false);
+  const [hardwareScanDone, setHardwareScanDone] = useState(false);
+  const hardwarePollIntervalRef = useRef(null);
+
   const [tunnelHost, setTunnelHost] = useState(() => {
     return localStorage.getItem('devtunnel_host') || '';
   });
@@ -75,6 +82,23 @@ export default function ContestDetail() {
       generateQr();
     }
   }, [tunnelHost, proctoringSession, proctoringState]);
+
+  useEffect(() => {
+    if (proctoringState === 'SETUP_INTRO') {
+      runPreExamHardwareScan();
+      const onDeviceChange = () => {
+        runPreExamHardwareScan();
+      };
+      if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
+      }
+      return () => {
+        if (navigator.mediaDevices && navigator.mediaDevices.removeEventListener) {
+          navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange);
+        }
+      };
+    }
+  }, [proctoringState]);
 
   // Helper: return local ISO timestamp string rounded to 5-second boundary grid (.000 ms)
   const getLocalISOString = (date = new Date()) => {
@@ -132,6 +156,7 @@ export default function ContestDetail() {
     if (timerRef.current) clearInterval(timerRef.current);
     stopProctoringLoop();
     stopAudioMonitoring();
+    stopHardwareMonitoring();
     if (statusPollIntervalRef.current) clearInterval(statusPollIntervalRef.current);
     stopCamera();
     removeViolationListeners();
@@ -277,6 +302,7 @@ export default function ContestDetail() {
       await startLaptopCamera();
       startProctoringLoop();
       addViolationListeners();
+      startHardwareMonitoring();
       startStatusPoll(res.data.id);
     } catch (err) {
       console.error('Failed to resume proctoring session:', err);
@@ -284,9 +310,271 @@ export default function ContestDetail() {
     }
   };
 
+  // Comprehensive Hardware & Peripheral Security Scanner: ZERO Port & ZERO Bluetooth Devices Policy
+  const scanConnectedPeripherals = async () => {
+    const detected = [];
+    const seenNames = new Set();
+
+    // 1. Audio & Media Devices: Enumerate all devices and ensure ONLY internal built-in hardware is in use
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        let devices = await navigator.mediaDevices.enumerateDevices();
+        const hasLabels = devices.some(d => Boolean(d.label));
+        if (!hasLabels && navigator.mediaDevices.getUserMedia) {
+          try {
+            // Probe audio first to reveal device labels without requiring video stream
+            const probeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            devices = await navigator.mediaDevices.enumerateDevices();
+            probeStream.getTracks().forEach(t => t.stop());
+          } catch (probeErr) {
+            try {
+              const probeStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+              devices = await navigator.mediaDevices.enumerateDevices();
+              probeStream.getTracks().forEach(t => t.stop());
+            } catch (err2) {}
+          }
+        }
+
+        devices.forEach(d => {
+          let label = (d.label || '').trim();
+          if (!label) return;
+
+          // Strip standard system prefixes like "Default - " or "Communications - "
+          const cleanLabel = label.replace(/^(default|communications)\s*-\s*/i, '').trim();
+          if (seenNames.has(cleanLabel)) return;
+
+          // Check if this is the laptop's internal/built-in hardware (ALLOWED)
+          // Built-in Mac: "MacBook Air Speakers", "MacBook Air Microphone", "MacBook Pro Speakers", "MacBook Pro Microphone", "Built-in Output", "Built-in Microphone", "FaceTime HD Camera"
+          // Built-in Windows: "Internal Microphone", "Built-in Microphone", "Realtek(R) Audio", "Speaker/HP"
+          // Built-in Linux: "Built-in Audio", "Internal Audio"
+          const isInternalBuiltIn = /built-in\s*(microphone|mic|output|speaker)|internal\s*(microphone|mic|speaker)|macbook\s*(air|pro)?\s*(microphone|mic|speaker|speakers)|facetime|speaker\/hp/i.test(cleanLabel);
+
+          // Virtual software drivers (like Microsoft Teams Audio or Zoom Audio)
+          const isVirtualAudio = /microsoft\s*teams|zoom\s*audio|blackhole|soundflower|loopback|camo/i.test(cleanLabel);
+
+          // Explicit Bluetooth markers
+          const isBluetooth = /bluetooth|airpods|buds|wireless|freebuds|beats|galaxy\s*buds|pixel\s*buds/i.test(cleanLabel);
+
+          if (isInternalBuiltIn || isVirtualAudio) {
+            // Authorized built-in hardware
+            return;
+          }
+
+          // If not built-in, it is an unauthorized peripheral connected via Port (Type-C / USB / 3.5mm) or Bluetooth!
+          seenNames.add(cleanLabel);
+          if (isBluetooth) {
+            detected.push({
+              type: 'BLUETOOTH_DEVICE',
+              name: cleanLabel,
+              category: 'Bluetooth Wireless Device',
+              kind: d.kind
+            });
+          } else {
+            detected.push({
+              type: 'PORT_CONNECTED_DEVICE',
+              name: cleanLabel,
+              category: 'Port Connected Device (Type-C / USB / 3.5mm)',
+              kind: d.kind
+            });
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('Media devices peripheral scan warning:', e);
+    }
+
+    // 2. Multi-Monitor / HDMI / Type-C Display Port check
+    try {
+      if (window.screen && (window.screen.isExtended || (window.screen.availWidth > window.screen.width * 1.35))) {
+        detected.push({
+          type: 'EXTERNAL_DISPLAY',
+          name: 'External Display / Secondary Monitor (HDMI / USB-C / DisplayPort)',
+          category: 'Secondary Display Port',
+          kind: 'display'
+        });
+      }
+    } catch (e) {}
+
+    // 3. Web Bluetooth API check (detect any paired/permitted Bluetooth devices)
+    try {
+      if (navigator.bluetooth && navigator.bluetooth.getDevices) {
+        const btDevices = await navigator.bluetooth.getDevices();
+        btDevices.forEach(d => {
+          const name = d.name || 'External Bluetooth Device';
+          if (!seenNames.has(name)) {
+            seenNames.add(name);
+            detected.push({
+              type: 'BLUETOOTH_DEVICE',
+              name,
+              category: 'Bluetooth Peripheral',
+              kind: 'bluetooth'
+            });
+          }
+        });
+      }
+    } catch (e) {}
+
+    // 4. WebUSB API check (detect any connected USB / Type-C port devices)
+    try {
+      if (navigator.usb && navigator.usb.getDevices) {
+        const usbDevices = await navigator.usb.getDevices();
+        usbDevices.forEach(d => {
+          const name = d.productName || `USB Port Device (Vendor ID: 0x${d.vendorId.toString(16)})`;
+          if (!seenNames.has(name)) {
+            seenNames.add(name);
+            detected.push({
+              type: 'PORT_CONNECTED_DEVICE',
+              name,
+              category: 'USB / Type-C Port Hardware',
+              kind: 'usb'
+            });
+          }
+        });
+      }
+    } catch (e) {}
+
+    // 5. WebHID API check (detect any connected HID hardware on ports)
+    try {
+      if (navigator.hid && navigator.hid.getDevices) {
+        const hidDevices = await navigator.hid.getDevices();
+        hidDevices.forEach(d => {
+          const name = d.productName || `HID Port Device (Vendor ID: 0x${d.vendorId.toString(16)})`;
+          if (!seenNames.has(name)) {
+            seenNames.add(name);
+            detected.push({
+              type: 'PORT_CONNECTED_DEVICE',
+              name,
+              category: 'Port HID Device',
+              kind: 'hid'
+            });
+          }
+        });
+      }
+    } catch (e) {}
+
+    return detected;
+  };
+
+  const runPreExamHardwareScan = async () => {
+    setIsScanningHardware(true);
+    try {
+      const detected = await scanConnectedPeripherals();
+      setDisallowedPeripherals(detected);
+      setHardwareScanDone(true);
+      return detected;
+    } catch (e) {
+      console.error('Pre-exam hardware scan failed:', e);
+      setHardwareScanDone(true);
+      return [];
+    } finally {
+      setIsScanningHardware(false);
+    }
+  };
+
+  const requestBluetoothPermissionScan = async () => {
+    try {
+      if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true
+        });
+        if (device) {
+          setDisallowedPeripherals(prev => {
+            const exists = prev.some(d => d.name === device.name);
+            if (exists) return prev;
+            return [...prev, {
+              type: 'BLUETOOTH_DEVICE',
+              name: device.name || 'Bluetooth Peripheral',
+              category: 'Bluetooth Wireless Device',
+              kind: 'bluetooth'
+            }];
+          });
+        }
+      } else {
+        alert('Web Bluetooth API is not supported in this browser. Media enumeration scan was used.');
+      }
+    } catch (e) {
+      await runPreExamHardwareScan();
+    }
+  };
+
+  const requestUsbPortScan = async () => {
+    try {
+      if (navigator.usb && navigator.usb.requestDevice) {
+        const device = await navigator.usb.requestDevice({ filters: [] });
+        if (device) {
+          const name = device.productName || `USB Device (Vendor ID: 0x${device.vendorId.toString(16)})`;
+          setDisallowedPeripherals(prev => {
+            if (prev.some(d => d.name === name)) return prev;
+            return [...prev, {
+              type: 'PORT_CONNECTED_DEVICE',
+              name,
+              category: 'USB / Type-C Port Hardware',
+              kind: 'usb'
+            }];
+          });
+        }
+      } else {
+        alert('WebUSB is not supported in this browser. Media & Port scanning is active.');
+      }
+    } catch (e) {
+      await runPreExamHardwareScan();
+    }
+  };
+
+  // Continuous 2-Minute Hardware & Port Monitor during Contest
+  const checkHardwareDuringExam = async () => {
+    if (!isProctoringActiveRef.current || !proctoringSessionRef.current) return;
+    const detected = await scanConnectedPeripherals();
+    if (detected.length > 0) {
+      const names = detected.map(d => `${d.name} (${d.category || d.type})`).join(', ');
+      triggerWarningToast(`🚨 Unauthorized peripheral detected: ${names}! Auto-submitting contest.`);
+      await logViolation(
+        'UNAUTHORIZED_HARDWARE_DISQUALIFIED',
+        `Policy Disqualification: External port or Bluetooth device connected mid-contest: ${names}`
+      ).catch(() => {});
+
+      alert(`🚨 EXAM POLICY VIOLATION & AUTOMATIC SUBMISSION\n\nUnauthorized external device (${names}) was detected.\n\nPer strict zero-port and zero-Bluetooth examination regulations, your contest session has been terminated and automatically submitted.`);
+      await executeEndContest();
+    }
+  };
+
+  const startHardwareMonitoring = () => {
+    stopHardwareMonitoring();
+    // Run initial scan
+    checkHardwareDuringExam();
+    // Run every 2 minutes (120,000 ms)
+    hardwarePollIntervalRef.current = setInterval(() => {
+      checkHardwareDuringExam();
+    }, 120000);
+
+    // Also catch immediate physical plug-in / Bluetooth connection via devicechange event
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', checkHardwareDuringExam);
+    }
+  };
+
+  const stopHardwareMonitoring = () => {
+    if (hardwarePollIntervalRef.current) {
+      clearInterval(hardwarePollIntervalRef.current);
+      hardwarePollIntervalRef.current = null;
+    }
+    if (navigator.mediaDevices && navigator.mediaDevices.removeEventListener) {
+      navigator.mediaDevices.removeEventListener('devicechange', checkHardwareDuringExam);
+    }
+  };
+
   const initProctoringSession = async () => {
     try {
       setLoading(true);
+      // Re-verify hardware before proceeding
+      const detected = await scanConnectedPeripherals();
+      if (detected.length > 0) {
+        setDisallowedPeripherals(detected);
+        const list = detected.map(d => `${d.name} [${d.category || d.type}]`).join(', ');
+        alert(`Access Blocked: Unauthorized external hardware detected (${list}).\n\nPer exam security policy, NO devices may be connected to any port (Type-C, USB, HDMI, 3.5mm) or via Bluetooth.\n\nPlease disconnect all external devices and use only built-in laptop hardware.`);
+        setLoading(false);
+        return;
+      }
       const res = await api.post(`/api/proctoring/session/create?contestId=${contestId}`);
       setProctoringSession(res.data);
       proctoringSessionRef.current = res.data;
@@ -663,6 +951,7 @@ export default function ContestDetail() {
 
       startProctoringLoop();
       addViolationListeners();
+      startHardwareMonitoring();
       setProctoringState('ACTIVE');
     } catch (err) {
       console.error('Failed to start workspace:', err);
@@ -1019,10 +1308,11 @@ export default function ContestDetail() {
     try {
       setLoading(true);
 
-      // 1. Immediately turn off all camera and audio hardware tracks
+      // 1. Immediately turn off all camera, audio, and hardware monitoring
       cleanupAllLoops();
       stopCamera();
       stopAudioMonitoring();
+      stopHardwareMonitoring();
 
       // 2. Call backend APIs
       if (proctoringSessionRef.current) {
@@ -1661,21 +1951,104 @@ export default function ContestDetail() {
               </div>
             </div>
 
+            {/* Hardware & Bluetooth Port Security Scanner */}
+            <div style={{
+              background: disallowedPeripherals.length > 0 ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.06)',
+              border: `1px solid ${disallowedPeripherals.length > 0 ? 'rgba(239, 68, 68, 0.4)' : 'rgba(16, 185, 129, 0.3)'}`,
+              borderRadius: 'var(--radius-sm)',
+              padding: '1.25rem',
+              marginBottom: '1.5rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {disallowedPeripherals.length > 0 ? (
+                    <ShieldAlert size={20} style={{ color: 'var(--color-danger)' }} />
+                  ) : (
+                    <ShieldCheck size={20} style={{ color: 'var(--color-success)' }} />
+                  )}
+                  <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: disallowedPeripherals.length > 0 ? '#f87171' : '#34d399' }}>
+                    {disallowedPeripherals.length > 0 ? '🚨 Unauthorized Port / Bluetooth Hardware Detected' : '✓ Zero-Peripheral Security Check Passed'}
+                  </h4>
+                </div>
+                
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={runPreExamHardwareScan}
+                    disabled={isScanningHardware}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.78rem', padding: '0.3rem 0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <RefreshCw size={12} className={isScanningHardware ? 'spinner' : ''} /> {isScanningHardware ? 'Scanning...' : 'Re-Scan Hardware'}
+                  </button>
+                  {navigator.bluetooth && (
+                    <button
+                      type="button"
+                      onClick={requestBluetoothPermissionScan}
+                      className="btn btn-secondary"
+                      style={{ fontSize: '0.78rem', padding: '0.3rem 0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      title="Request Bluetooth device permission"
+                    >
+                      <Bluetooth size={12} /> BT Scan
+                    </button>
+                  )}
+                  {navigator.usb && (
+                    <button
+                      type="button"
+                      onClick={requestUsbPortScan}
+                      className="btn btn-secondary"
+                      style={{ fontSize: '0.78rem', padding: '0.3rem 0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      title="Request USB/Type-C Port device scan"
+                    >
+                      🔌 Port Scan
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {disallowedPeripherals.length > 0 ? (
+                <div>
+                  <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.84rem', color: '#fca5a5', lineHeight: 1.4 }}>
+                    <strong>Access Blocked: Zero-Peripheral Policy Enforced.</strong> You have external devices connected via <strong>Port (Type-C / USB / 3.5mm / HDMI)</strong> or <strong>Bluetooth</strong>.
+                    Per strict exam rules, you <strong>cannot proceed</strong> until all external headphones, dongles, secondary monitors, and Bluetooth devices are disconnected. Only built-in laptop hardware is permitted.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    {disallowedPeripherals.map((dev, idx) => (
+                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'white', background: 'rgba(239, 68, 68, 0.15)', padding: '0.4rem 0.75rem', borderRadius: '4px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+                        <span>❌</span>
+                        <strong style={{ letterSpacing: '0.2px' }}>{dev.name}</strong>
+                        <span style={{ fontSize: '0.72rem', color: '#fecaca', background: 'rgba(239, 68, 68, 0.3)', padding: '2px 6px', borderRadius: '3px', marginLeft: 'auto' }}>
+                          {dev.category || dev.type}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.6rem' }}>
+                    💡 <em>Unplug all cables/adapters from your Mac/PC ports and disconnect Bluetooth, then click <strong>"Re-Scan Hardware"</strong>.</em>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.84rem', color: '#cbd5e1' }}>
+                  ✓ Workstation hardware verified: Zero external port peripherals and zero Bluetooth devices detected. Clean built-in hardware mode confirmed.
+                </div>
+              )}
+            </div>
+
             <div style={{ display: 'flex', justifyContent: 'center' }}>
               <button 
                 className="btn btn-primary" 
                 onClick={initProctoringSession} 
-                disabled={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated)}
+                disabled={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) || disallowedPeripherals.length > 0 || isScanningHardware}
                 style={{ 
                   padding: '0.9rem 2.5rem', 
                   fontSize: '1rem', 
                   fontWeight: 700,
-                  opacity: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 1 : 0.5,
-                  cursor: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 'pointer' : 'not-allowed',
+                  opacity: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated && disallowedPeripherals.length === 0 && !isScanningHardware) ? 1 : 0.5,
+                  cursor: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated && disallowedPeripherals.length === 0 && !isScanningHardware) ? 'pointer' : 'not-allowed',
                   transition: 'opacity 0.2s ease'
                 }}
               >
-                Proceed to Camera Verification
+                {disallowedPeripherals.length > 0 ? 'Disconnect All Port & Bluetooth Devices to Proceed' : 'Proceed to Camera Verification'}
               </button>
             </div>
           </div>
