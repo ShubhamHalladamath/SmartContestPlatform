@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { 
-  ArrowLeft, Clock, Code, CheckCircle, AlertTriangle, Camera, Laptop, 
-  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck, Bluetooth, Usb, Radio, Wifi, Zap, Trophy
+  ArrowLeft, Clock, Code, CheckCircle, CheckCircle2, AlertTriangle, Camera, Laptop, 
+  Smartphone, Monitor, RefreshCw, ShieldAlert, ShieldCheck, LogOut,
+  Mic, MicOff, Eye, Volume2, Sparkles, Bluetooth, Usb, Radio, Wifi, Zap, Trophy
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../utils/api';
