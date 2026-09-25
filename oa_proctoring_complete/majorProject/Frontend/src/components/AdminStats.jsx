@@ -1,18 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { Bar } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend } from 'chart.js';
-import { Users, Code, Activity, Award } from 'lucide-react';
+import { Users, Code, Activity, Award, RefreshCw, Radio } from 'lucide-react';
 import api from '../utils/api';
 
 // Register ChartJS modules
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
 export default function AdminStats() {
+  const { contestId: paramContestId } = useParams();
+  const navigate = useNavigate();
+
   const [contests, setContests] = useState([]);
   const [selectedContestId, setSelectedContestId] = useState('');
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [isLivePolling, setIsLivePolling] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(new Date());
 
   const [submissions, setSubmissions] = useState([]);
   const [selectedSubmissionCode, setSelectedSubmissionCode] = useState(null);
@@ -24,44 +31,87 @@ export default function AdminStats() {
   const fetchContests = async () => {
     try {
       const res = await api.get('/api/admin/contests');
-      setContests(res.data);
-      if (res.data.length > 0) {
-        setSelectedContestId(res.data[0].id);
-        fetchStats(res.data[0].id);
+      const list = Array.isArray(res.data) ? res.data : [];
+      // Sort most recent first
+      const sorted = [...list].sort((a, b) => (b.id || 0) - (a.id || 0) || new Date(b.startTime || 0) - new Date(a.startTime || 0));
+      setContests(sorted);
+
+      const targetId = paramContestId || (sorted.length > 0 ? sorted[0].id : '');
+      if (targetId) {
+        setSelectedContestId(String(targetId));
       }
     } catch (err) {
-      console.error(err);
+      console.error('Failed to load contests:', err);
     }
   };
 
-  const fetchStats = async (contestId) => {
+  const fetchStats = async (contestId, silent = false) => {
     if (!contestId) return;
-    setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    } else {
+      setRefreshing(true);
+    }
+
     try {
-      const res = await api.get(`/api/admin/contests/${contestId}/statistics`);
-      setStats(res.data);
-      
-      try {
-        const subRes = await api.get(`/api/admin/submissions/contest/${contestId}`);
-        setSubmissions(subRes.data);
-      } catch (subErr) {
-        console.error("Failed to fetch submissions for contest", subErr);
+      const [statsRes, subRes] = await Promise.allSettled([
+        api.get(`/api/admin/contests/${contestId}/statistics`),
+        api.get(`/api/admin/submissions/contest/${contestId}`)
+      ]);
+
+      if (statsRes.status === 'fulfilled') {
+        setStats(statsRes.value.data);
+        setError('');
+      } else if (!silent) {
+        setError('No live statistics available for this contest.');
+        setStats(null);
+      }
+
+      if (subRes.status === 'fulfilled') {
+        setSubmissions(subRes.value.data || []);
+      } else if (!silent) {
         setSubmissions([]);
       }
+
+      setLastUpdated(new Date());
     } catch (err) {
-      setError('No live statistics available for this contest.');
-      setStats(null);
-      setSubmissions([]);
+      if (!silent) {
+        setError('Failed to fetch statistics');
+        setStats(null);
+        setSubmissions([]);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+      setRefreshing(false);
     }
   };
+
+  // Real-time live polling effect
+  useEffect(() => {
+    if (!selectedContestId) return;
+
+    // Fetch immediately on contest selection
+    fetchStats(selectedContestId, false);
+
+    if (!isLivePolling) return;
+
+    // Real-time polling interval: every 3 seconds
+    const interval = setInterval(() => {
+      fetchStats(selectedContestId, true);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [selectedContestId, isLivePolling]);
 
   const handleContestChange = (e) => {
     const id = e.target.value;
     setSelectedContestId(id);
-    fetchStats(id);
+    if (id) {
+      navigate(`/admin/stats/${id}`);
+    } else {
+      navigate('/admin/stats');
+    }
   };
 
   // Build Chart Data
@@ -113,20 +163,86 @@ export default function AdminStats() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Live Monitoring</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Real-time statistics of code submissions and active users</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>Live Monitoring &amp; Statistics</h2>
+            <div 
+              onClick={() => setIsLivePolling(!isLivePolling)}
+              title={isLivePolling ? "Click to pause live polling" : "Click to resume live polling"}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '0.25rem 0.65rem',
+                borderRadius: '12px',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: isLivePolling ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                color: isLivePolling ? '#34d399' : '#94a3b8',
+                border: isLivePolling ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(255, 255, 255, 0.1)',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <span style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                background: isLivePolling ? '#10b981' : '#94a3b8',
+                boxShadow: isLivePolling ? '0 0 8px #10b981' : 'none',
+                display: 'inline-block'
+              }} />
+              {isLivePolling ? 'LIVE (Auto-sync 3s)' : 'PAUSED (Click to Sync)'}
+            </div>
+            {refreshing && (
+              <span style={{ fontSize: '0.72rem', color: '#818cf8', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <RefreshCw size={11} className="spin" /> syncing...
+              </span>
+            )}
+          </div>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+            Real-time live telemetry of code submissions, active competitors, and verdict distributions
+          </p>
         </div>
 
-        <select 
-          value={selectedContestId} 
-          onChange={handleContestChange} 
-          style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', color: 'white', padding: '0.6rem 1rem', borderRadius: '4px', fontSize: '0.9rem' }}
-        >
-          <option value="">-- Select Contest --</option>
-          {contests.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <select 
+            value={selectedContestId} 
+            onChange={handleContestChange} 
+            style={{ 
+              background: 'var(--bg-tertiary)', 
+              border: '1px solid var(--border-color)', 
+              color: 'white', 
+              padding: '0.55rem 0.85rem', 
+              borderRadius: '6px', 
+              fontSize: '0.88rem',
+              fontWeight: 600
+            }}
+          >
+            <option value="">-- Select Contest --</option>
+            {contests.map(c => <option key={c.id} value={c.id}>{c.title} (ID: #{c.id})</option>)}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => fetchStats(selectedContestId, false)}
+            disabled={loading || refreshing}
+            className="btn btn-secondary"
+            title="Refresh now"
+            style={{ 
+              padding: '0.55rem 0.85rem', 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              fontSize: '0.82rem',
+              fontWeight: 600
+            }}
+          >
+            <RefreshCw size={14} style={{ animation: (loading || refreshing) ? 'spin 1s linear infinite' : 'none' }} /> 
+            Refresh
+          </button>
+        </div>
       </div>
 
       {loading ? (

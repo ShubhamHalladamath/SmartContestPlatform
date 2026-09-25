@@ -96,12 +96,12 @@ const DARK_THEME_DEFAULTS = {
 };
 
 const chartCardStyle = {
-  background: 'rgba(18, 18, 30, 0.75)',
+  background: 'linear-gradient(135deg, rgba(20, 26, 42, 0.95) 0%, rgba(15, 20, 35, 0.95) 100%)',
   backdropFilter: 'blur(16px)',
-  border: '1px solid rgba(255, 255, 255, 0.05)',
+  border: '1px solid rgba(99, 102, 241, 0.22)',
   borderRadius: '12px',
-  padding: '1.5rem',
-  boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.36)',
+  padding: '1.4rem',
+  boxShadow: '0 8px 30px rgba(0, 0, 0, 0.5)',
 };
 
 const chartContainerStyle = {
@@ -111,19 +111,20 @@ const chartContainerStyle = {
 };
 
 const chartTitleStyle = {
-  fontSize: '1rem',
+  fontSize: '1.05rem',
   fontWeight: 700,
-  color: '#f5f5f7',
-  marginBottom: '0.75rem',
+  color: '#ffffff',
+  marginBottom: '0.5rem',
   display: 'flex',
   alignItems: 'center',
   gap: '8px',
 };
 
 const chartSubtitleStyle = {
-  fontSize: '0.78rem',
-  color: '#9aa0b9',
-  marginBottom: '1rem',
+  fontSize: '0.82rem',
+  color: '#cbd5e1',
+  marginBottom: '1.15rem',
+  fontWeight: 500,
 };
 
 // Fixed Motion Props - Forces animation on mount regardless of parent state
@@ -750,7 +751,7 @@ function RiskHistogramChart({ data }) {
 //  Main Exported Components
 // ============================================================
 
-export function IndividualAnalytics({ sessionId }) {
+export function IndividualAnalytics({ sessionId, detail }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -793,15 +794,97 @@ export function IndividualAnalytics({ sessionId }) {
     );
   }
 
-  const riskTimeline = getSnapshotData('RISK_TIMELINE');
-  const violationBreakdown = getSnapshotData('VIOLATION_BREAKDOWN');
-  const deviceStats = getSnapshotData('DEVICE_STATS');
+  // Synthesize from live detail if backend snapshot records don't exist yet
+  const riskTimeline = getSnapshotData('RISK_TIMELINE') || (() => {
+    if (!detail?.images || detail.images.length === 0) return null;
+    const sorted = [...detail.images].sort((a, b) => new Date(a.capturedAt || 0) - new Date(b.capturedAt || 0));
+    const timeline = sorted.map((img, idx) => ({
+      timestamp: new Date(img.capturedAt).toLocaleTimeString(),
+      riskScore: Math.round(img.riskScore || 0),
+      hasViolation: Boolean(img.hasViolation || (img.riskScore && img.riskScore > 20)),
+      frameNumber: idx + 1,
+      deviceType: img.deviceType || 'LAPTOP'
+    }));
+    const risks = timeline.map(t => t.riskScore);
+    const maxRisk = risks.length > 0 ? Math.max(...risks) : 0;
+    const avgRisk = risks.length > 0 ? Math.round(risks.reduce((a, b) => a + b, 0) / risks.length) : 0;
+    return {
+      totalFrames: timeline.length,
+      maxRisk,
+      avgRisk,
+      timeline
+    };
+  })();
+
+  const violationBreakdown = getSnapshotData('VIOLATION_BREAKDOWN') || (() => {
+    if (!detail) return null;
+    const categories = {};
+    (detail.events || []).forEach(evt => {
+      if (evt.eventType && evt.eventType !== 'SESSION_CREATED') {
+        const name = evt.eventType.replace(/_/g, ' ');
+        categories[name] = (categories[name] || 0) + 1;
+      }
+    });
+    let flaggedFrames = 0;
+    (detail.images || []).forEach(img => {
+      if (img.hasViolation || (img.riskScore && img.riskScore > 20)) {
+        flaggedFrames++;
+      }
+    });
+    const totalViolations = Object.values(categories).reduce((a, b) => a + b, 0) + flaggedFrames;
+    const totalPhotos = detail.photoCount || (detail.images ? detail.images.length : 0);
+    const cleanFrames = Math.max(0, totalPhotos - flaggedFrames);
+    if (totalViolations === 0 && cleanFrames === 0) return null;
+    return {
+      totalViolations,
+      cleanFrames,
+      categories
+    };
+  })();
+
+  const deviceStats = getSnapshotData('DEVICE_STATS') || (() => {
+    if (!detail?.images || detail.images.length === 0) return null;
+    const hasMobile = detail.images.some(img => img.deviceType?.includes('MOBILE'));
+    const devices = hasMobile ? ['LAPTOP', 'MOBILE'] : ['LAPTOP'];
+    const clean = {};
+    const flagged = {};
+    const pending = {};
+    devices.forEach(d => { clean[d] = 0; flagged[d] = 0; pending[d] = 0; });
+    detail.images.forEach(img => {
+      const d = img.deviceType?.includes('MOBILE') ? 'MOBILE' : 'LAPTOP';
+      if (!clean[d]) clean[d] = 0;
+      if (!flagged[d]) flagged[d] = 0;
+      if (!pending[d]) pending[d] = 0;
+      if (img.hasViolation || (img.riskScore && img.riskScore > 20)) {
+        flagged[d]++;
+      } else if (img.analysisStatus === 'COMPLETED') {
+        clean[d]++;
+      } else {
+        pending[d]++;
+      }
+    });
+    return { devices, clean, flagged, pending };
+  })();
+
+  if (loading && !riskTimeline && !violationBreakdown && !deviceStats) {
+    return (
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '2rem', color: '#cbd5e1' }}>
+        <motion.div animate={{ rotate: 360 }} transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }} style={{ display: 'inline-flex', marginRight: '0.5rem' }}>
+          <RefreshCw size={16} />
+        </motion.div>
+        Loading telemetry and analytics graphs...
+      </motion.div>
+    );
+  }
 
   if (!riskTimeline && !violationBreakdown && !deviceStats) {
     return (
-      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ ...chartCardStyle, textAlign: 'center', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-        <AlertTriangle size={24} style={{ color: '#f59e0b' }} />
-        <div style={{ color: '#9aa0b9', fontSize: '0.9rem' }}>{error || 'No analytics data available for this session.'}</div>
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ ...chartCardStyle, textAlign: 'center', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+        <AlertTriangle size={26} style={{ color: '#f59e0b' }} />
+        <div style={{ color: '#ffffff', fontWeight: 600, fontSize: '0.95rem' }}>Telemetry Graphs Pending</div>
+        <div style={{ color: '#cbd5e1', fontSize: '0.82rem' }}>
+          {error || 'No visual frames or telemetry events recorded yet for this session.'}
+        </div>
       </motion.div>
     );
   }
@@ -809,7 +892,7 @@ export function IndividualAnalytics({ sessionId }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {riskTimeline && <RiskTimelineChart data={riskTimeline} />}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem' }}>
         {violationBreakdown && <ViolationBreakdownChart data={violationBreakdown} />}
         {deviceStats && <DeviceStatsChart data={deviceStats} />}
       </div>

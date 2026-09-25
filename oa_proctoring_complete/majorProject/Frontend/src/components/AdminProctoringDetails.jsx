@@ -507,6 +507,100 @@ export default function AdminProctoringDetails({ sessionId: propSessionId, onBac
         </div>
       </motion.div>
 
+      {/* Interactive Telemetry & Risk Analytics Graphs (Collapsible Above) */}
+      <motion.div 
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15, duration: 0.3 }}
+        className="glass-card" 
+        style={{
+          padding: '1.25rem 1.5rem',
+          borderRadius: '12px',
+          border: showAnalytics ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid rgba(255, 255, 255, 0.1)',
+          background: showAnalytics 
+            ? 'linear-gradient(135deg, rgba(20, 26, 45, 0.95) 0%, rgba(15, 20, 35, 0.95) 100%)'
+            : 'linear-gradient(135deg, rgba(18, 22, 34, 0.85) 0%, rgba(13, 16, 26, 0.85) 100%)',
+          boxShadow: showAnalytics ? '0 10px 30px rgba(0,0,0,0.5)' : 'none',
+          transition: 'all 0.3s ease'
+        }}
+      >
+        <div 
+          onClick={() => setShowAnalytics(!showAnalytics)}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            cursor: 'pointer',
+            userSelect: 'none',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              background: 'linear-gradient(135deg, #6366f1 0%, #3b82f6 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#ffffff',
+              boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)'
+            }}>
+              <BarChart3 size={20} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#ffffff' }}>
+                  Student Telemetry &amp; Risk Analytics Graphs
+                </h4>
+                {/* <span className="badge" style={{
+                  background: showAnalytics ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                  color: showAnalytics ? '#a5b4fc' : '#cbd5e1',
+                  fontSize: '0.72rem',
+                  padding: '0.15rem 0.5rem',
+                  borderRadius: '10px',
+                  fontWeight: 600,
+                  border: showAnalytics ? '1px solid rgba(99, 102, 241, 0.4)' : '1px solid rgba(255, 255, 255, 0.12)'
+                }}>
+                  {showAnalytics ? 'Expanded' : 'Collapsible'}
+                </span> */}
+              </div>
+              <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
+                Risk score curve over time, violation category breakdown, and multi-device telemetry charts.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{
+              padding: '0.45rem 1rem',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: showAnalytics ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.06)',
+              borderColor: showAnalytics ? 'rgba(99, 102, 241, 0.55)' : 'rgba(255, 255, 255, 0.18)',
+              color: '#ffffff',
+              borderRadius: '8px'
+            }}
+          >
+            {showAnalytics ? 'Collapse Graphs' : 'View Visual Graphs'}
+            {showAnalytics ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+        </div>
+
+        {showAnalytics && (
+          <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+            <IndividualAnalytics sessionId={sessionId} detail={detail} />
+          </div>
+        )}
+      </motion.div>
+
       {/* Feature 5: Explainable AI (XAI) Cheat Risk Decomposition Matrix */}
       <ExplainableAiRiskMatrix detail={detail} />
 
@@ -922,43 +1016,6 @@ export default function AdminProctoringDetails({ sessionId: propSessionId, onBac
                 })}
               </div>
             ))}
-          </div>
-        )}
-      </div>
-
-      {/* Analytics Charts Toggle */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <button
-          className="btn btn-secondary"
-          onClick={() => setShowAnalytics(!showAnalytics)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '0.6rem 1.25rem',
-            fontSize: '0.9rem',
-            fontWeight: 600,
-            background: showAnalytics
-              ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(168, 85, 247, 0.1) 100%)'
-              : 'rgba(18, 18, 30, 0.75)',
-            border: showAnalytics
-              ? '1px solid rgba(99, 102, 241, 0.4)'
-              : '1px solid rgba(255, 255, 255, 0.06)',
-            borderRadius: '10px',
-            color: showAnalytics ? '#818cf8' : 'var(--text-secondary)',
-            cursor: 'pointer',
-            transition: 'all 0.3s ease',
-            width: 'fit-content',
-          }}
-        >
-          <BarChart3 size={18} />
-          {showAnalytics ? '📊 Hide Analytics Charts' : '📊 Show Analytics Charts'}
-          {showAnalytics ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-
-        {showAnalytics && (
-          <div style={{ animation: 'fadeIn 0.4s ease-out' }}>
-            <IndividualAnalytics sessionId={sessionId} />
           </div>
         )}
       </div>

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 
 export default function ExplainableAiRiskMatrix({ detail }) {
+  const [isExpanded, setIsExpanded] = useState(false);
   const [expandedPillar, setExpandedPillar] = useState('all'); // 'all' or pillar id
   const [activeInfoTooltip, setActiveInfoTooltip] = useState(null);
 
@@ -316,19 +317,39 @@ export default function ExplainableAiRiskMatrix({ detail }) {
           </div>
         </div>
 
-        {/* Global Confidence Metric */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        {/* Global Confidence Metric & Collapse Toggle */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
           <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block' }}>Overall AI Confidence</span>
+            <span style={{ fontSize: '0.72rem', color: '#cbd5e1', display: 'block', fontWeight: 500 }}>Overall AI Confidence</span>
             <strong style={{ fontSize: '1.1rem', color: '#34d399' }}>{xaiAnalysis.avgConfidence}%</strong>
           </div>
-          <div style={{ width: '1px', height: '24px', background: 'var(--border-color)' }} />
+          <div style={{ width: '1px', height: '24px', background: 'rgba(255, 255, 255, 0.15)' }} />
           <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block' }}>Attributed Cheat Risk</span>
-            <strong style={{ fontSize: '1.1rem', color: xaiAnalysis.finalRisk > 50 ? '#ef4444' : xaiAnalysis.finalRisk > 20 ? '#f59e0b' : '#34d399' }}>
+            <span style={{ fontSize: '0.72rem', color: '#cbd5e1', display: 'block', fontWeight: 500 }}>Attributed Cheat Risk</span>
+            <strong style={{ fontSize: '1.1rem', color: xaiAnalysis.finalRisk > 50 ? '#f87171' : xaiAnalysis.finalRisk > 20 ? '#fbbf24' : '#34d399' }}>
               {xaiAnalysis.finalRisk}%
             </strong>
           </div>
+          <button
+            type="button"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="btn btn-secondary"
+            style={{
+              padding: '0.45rem 0.9rem',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: isExpanded ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.06)',
+              borderColor: isExpanded ? 'rgba(99, 102, 241, 0.55)' : 'rgba(255, 255, 255, 0.18)',
+              color: '#ffffff',
+              borderRadius: '8px'
+            }}
+          >
+            {isExpanded ? 'Collapse Pillars' : 'Expand Pillars (4)'}
+            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
         </div>
       </div>
 
@@ -409,90 +430,118 @@ export default function ExplainableAiRiskMatrix({ detail }) {
         {xaiAnalysis.narrative}
       </div>
 
-      {/* 4 Explainability Pillars Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem' }}>
-        {xaiAnalysis.pillars.map(pillar => {
-          const Icon = pillar.icon;
-          const isExpanded = expandedPillar === 'all' || expandedPillar === pillar.id;
+      {/* 4 Explainability Pillars Grid (Collapsible) */}
+      {/* {!isExpanded && (
+        <div 
+          onClick={() => setIsExpanded(true)}
+          style={{
+            background: 'rgba(255, 255, 255, 0.03)',
+            border: '1px dashed rgba(255, 255, 255, 0.15)',
+            borderRadius: '8px',
+            padding: '0.75rem 1.15rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            cursor: 'pointer',
+            fontSize: '0.82rem',
+            color: '#cbd5e1',
+            transition: 'background 0.2s ease'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Layers size={15} style={{ color: '#818cf8' }} />
+            <span>4 Evidence Pillars (Biometric, Hardware, Acoustic, Forensics) are summarized.</span>
+          </div>
+          <span style={{ color: '#818cf8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+            View Detailed Evidence <ChevronDown size={14} />
+          </span>
+        </div>
+      )} */}
 
-          return (
-            <div 
-              key={pillar.id}
-              style={{
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: `1px solid ${pillar.points > 0 ? pillar.color + '40' : 'var(--border-color)'}`,
-                borderRadius: '8px',
-                padding: '1rem',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                transition: 'border-color 0.2s ease'
-              }}
-            >
-              <div>
-                {/* Pillar Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{
-                      padding: '6px',
-                      borderRadius: '6px',
-                      background: `${pillar.color}15`,
-                      color: pillar.color
+      {isExpanded && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+          {xaiAnalysis.pillars.map(pillar => {
+            const Icon = pillar.icon;
+            return (
+              <div 
+                key={pillar.id}
+                style={{
+                  background: 'rgba(15, 23, 42, 0.75)',
+                  border: `1px solid ${pillar.points > 0 ? pillar.color + '60' : 'rgba(255, 255, 255, 0.1)'}`,
+                  borderRadius: '10px',
+                  padding: '1.15rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  boxShadow: pillar.points > 0 ? `0 4px 15px ${pillar.color}15` : 'none',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                <div>
+                  {/* Pillar Header */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{
+                        padding: '6px',
+                        borderRadius: '6px',
+                        background: `${pillar.color}20`,
+                        color: pillar.color
+                      }}>
+                        <Icon size={16} />
+                      </div>
+                      <div>
+                        <h5 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 700, color: '#ffffff' }}>
+                          {pillar.title}
+                        </h5>
+                        <span style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                          {pillar.model}
+                        </span>
+                      </div>
+                    </div>
+                    <span style={{
+                      padding: '0.2rem 0.5rem',
+                      borderRadius: '4px',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      background: `${pillar.color}20`,
+                      color: pillar.color,
+                      border: `1px solid ${pillar.color}40`
                     }}>
-                      <Icon size={16} />
-                    </div>
-                    <div>
-                      <h5 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'white' }}>
-                        {pillar.title}
-                      </h5>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
-                        {pillar.model}
-                      </span>
-                    </div>
+                      {pillar.status}
+                    </span>
                   </div>
-                  <span style={{
-                    padding: '0.15rem 0.45rem',
-                    borderRadius: '4px',
-                    fontSize: '0.7rem',
-                    fontWeight: 700,
-                    background: `${pillar.color}15`,
-                    color: pillar.color,
-                    border: `1px solid ${pillar.color}30`
-                  }}>
-                    {pillar.status}
-                  </span>
+
+                  {/* Score Contribution */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '0.75rem 0 0.5rem' }}>
+                    <span style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>Attributed Impact:</span>
+                    <strong style={{ fontSize: '1.25rem', color: pillar.color }}>
+                      +{pillar.points}% <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#cbd5e1' }}>risk</span>
+                    </strong>
+                  </div>
+
+                  {/* Evidence List */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.5rem', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '0.6rem' }}>
+                    {pillar.evidence.map((item, idx) => (
+                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem' }}>
+                        <span style={{ color: '#cbd5e1' }}>{item.label}:</span>
+                        <strong style={{ color: item.ok ? '#86efac' : '#f87171' }}>
+                          {item.value}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
-                {/* Score Contribution */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '0.75rem 0 0.5rem' }}>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Attributed Impact:</span>
-                  <strong style={{ fontSize: '1.25rem', color: pillar.color }}>
-                    +{pillar.points}% <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-secondary)' }}>risk</span>
-                  </strong>
-                </div>
-
-                {/* Evidence List */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.5rem' }}>
-                  {pillar.evidence.map((item, idx) => (
-                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>{item.label}:</span>
-                      <strong style={{ color: item.ok ? '#86efac' : '#f87171' }}>
-                        {item.value}
-                      </strong>
-                    </div>
-                  ))}
+                {/* Confidence Footer */}
+                <div style={{ marginTop: '0.85rem', paddingTop: '0.5rem', borderTop: '1px dashed rgba(255, 255, 255, 0.1)', display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: '#cbd5e1' }}>
+                  <span>Model Confidence:</span>
+                  <span style={{ color: '#ffffff', fontWeight: 600 }}>{pillar.confidence}</span>
                 </div>
               </div>
-
-              {/* Confidence Footer */}
-              <div style={{ marginTop: '0.75rem', paddingTop: '0.45rem', borderTop: '1px dashed rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                <span>Model Confidence:</span>
-                <span style={{ color: '#cbd5e1', fontWeight: 600 }}>{pillar.confidence}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

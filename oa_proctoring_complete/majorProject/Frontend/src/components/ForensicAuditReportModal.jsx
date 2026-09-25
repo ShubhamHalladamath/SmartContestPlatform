@@ -4,6 +4,7 @@ import {
   CheckCircle2, AlertTriangle, Cpu, Hash, Calendar, Clock, User, 
   Monitor, Smartphone, Mic, Activity 
 } from 'lucide-react';
+import ReportTimeline from './ReportTimeline';
 
 export default function ForensicAuditReportModal({ detail, onClose }) {
   if (!detail) return null;
@@ -317,47 +318,47 @@ export default function ForensicAuditReportModal({ detail, onClose }) {
           </div>
 
           {/* Candidate Dossier & Performance Audit */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem' }}>
-            <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>Candidate Name</div>
-              <strong style={{ fontSize: '1rem', color: 'white', display: 'block', marginTop: '2px' }}>{detail.studentUsername}</strong>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>ID: #{detail.studentId}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
+            <div style={{ background: 'rgba(30, 41, 59, 0.65)', padding: '0.95rem 1rem', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.22)' }}>
+              <div style={{ fontSize: '0.72rem', color: '#cbd5e1', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Candidate Name</div>
+              <strong style={{ fontSize: '1.05rem', color: '#ffffff', display: 'block', marginTop: '3px' }}>{detail.studentUsername}</strong>
+              <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>ID: #{detail.studentId}</div>
             </div>
 
-            <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>Contest Title</div>
-              <strong style={{ fontSize: '0.95rem', color: 'white', display: 'block', marginTop: '2px', wordBreak: 'break-word' }}>{detail.contestTitle}</strong>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Contest ID: #{detail.contestId}</div>
+            <div style={{ background: 'rgba(30, 41, 59, 0.65)', padding: '0.95rem 1rem', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.22)' }}>
+              <div style={{ fontSize: '0.72rem', color: '#cbd5e1', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Contest Title</div>
+              <strong style={{ fontSize: '1rem', color: '#ffffff', display: 'block', marginTop: '3px', wordBreak: 'break-word' }}>{detail.contestTitle}</strong>
+              <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>Contest ID: #{detail.contestId}</div>
             </div>
 
-            <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>Raw Contest Score</div>
-              <strong style={{ fontSize: '1.2rem', color: '#818cf8', display: 'block', marginTop: '2px' }}>
+            <div style={{ background: 'rgba(30, 41, 59, 0.65)', padding: '0.95rem 1rem', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.22)' }}>
+              <div style={{ fontSize: '0.72rem', color: '#cbd5e1', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Raw Contest Score</div>
+              <strong style={{ fontSize: '1.3rem', color: '#818cf8', display: 'block', marginTop: '3px' }}>
                 {detail.contestScore ?? 0} pts
               </strong>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Rank #{detail.contestRank ?? '-'}</div>
+              <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>Rank #{detail.contestRank ?? '-'}</div>
             </div>
 
-            <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>Verified Effective Score</div>
-              <strong style={{ fontSize: '1.2rem', color: '#34d399', display: 'block', marginTop: '2px' }}>
+            <div style={{ background: 'rgba(30, 41, 59, 0.65)', padding: '0.95rem 1rem', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.22)' }}>
+              <div style={{ fontSize: '0.72rem', color: '#cbd5e1', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Verified Effective Score</div>
+              <strong style={{ fontSize: '1.3rem', color: '#34d399', display: 'block', marginTop: '3px' }}>
                 {detail.effectiveScore ?? detail.contestScore ?? 0} pts
               </strong>
-              <div style={{ fontSize: '0.72rem', color: (detail.contestScore || 0) > (detail.effectiveScore || 0) ? '#f87171' : '#34d399' }}>
+              <div style={{ fontSize: '0.74rem', color: (detail.contestScore || 0) > (detail.effectiveScore || 0) ? '#f87171' : '#34d399', marginTop: '2px', fontWeight: 600 }}>
                 {(detail.contestScore || 0) > (detail.effectiveScore || 0) 
                   ? `-${Math.round(((detail.contestScore || 0) - (detail.effectiveScore || 0)) * 10) / 10} deduction`
-                  : '0 pts penalty'}
+                  : '0 pts penalty (100% Integrity)'}
               </div>
             </div>
           </div>
 
           {/* Executive Verdict Box */}
           <div style={{
-            background: `${auditMetadata.gradeColor}10`,
+            background: `${auditMetadata.gradeColor}18`,
             borderLeft: `5px solid ${auditMetadata.gradeColor}`,
-            border: `1px solid ${auditMetadata.gradeColor}30`,
+            border: `1px solid ${auditMetadata.gradeColor}50`,
             borderRadius: '8px',
-            padding: '1.1rem 1.5rem',
+            padding: '1.15rem 1.5rem',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -368,53 +369,53 @@ export default function ForensicAuditReportModal({ detail, onClose }) {
               <span style={{ fontSize: '0.75rem', fontWeight: 700, color: auditMetadata.gradeColor, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 Official Examination Determination
               </span>
-              <h3 style={{ margin: '0.2rem 0', fontSize: '1.2rem', fontWeight: 800, color: auditMetadata.gradeColor }}>
+              <h3 style={{ margin: '0.2rem 0', fontSize: '1.25rem', fontWeight: 800, color: auditMetadata.gradeColor }}>
                 {auditMetadata.grade}
               </h3>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1' }}>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: '#e2e8f0', lineHeight: 1.4 }}>
                 {auditMetadata.gradeVerdict}
               </p>
             </div>
 
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Session Risk Index</div>
-              <strong style={{ fontSize: '1.6rem', color: auditMetadata.gradeColor, lineHeight: 1 }}>
+              <div style={{ fontSize: '0.75rem', color: '#cbd5e1', fontWeight: 500 }}>Session Risk Index</div>
+              <strong style={{ fontSize: '1.75rem', color: auditMetadata.gradeColor, lineHeight: 1 }}>
                 {auditMetadata.risk}%
               </strong>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Calculated from AI Sensors</div>
+              <div style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: '2px' }}>AI Sensor Fusion</div>
             </div>
           </div>
 
           {/* Sensor Quota & Multi-Angle Coverage Audit */}
           <div>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'white', marginBottom: '0.6rem' }}>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#ffffff', marginBottom: '0.6rem' }}>
               Hardware Telemetry &amp; Quota Compliance Audit
             </h4>
             <div style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
               gap: '0.75rem',
-              fontSize: '0.8rem',
-              background: 'rgba(255, 255, 255, 0.02)',
-              padding: '1rem',
-              borderRadius: '6px',
-              border: '1px solid rgba(255, 255, 255, 0.06)'
+              fontSize: '0.82rem',
+              background: 'rgba(30, 41, 59, 0.65)',
+              padding: '1rem 1.25rem',
+              borderRadius: '8px',
+              border: '1px solid rgba(148, 163, 184, 0.22)'
             }}>
               <div>
-                <span style={{ color: '#94a3b8', display: 'block' }}>Dual-Camera Ingestion</span>
-                <strong style={{ color: 'white' }}>
+                <span style={{ color: '#cbd5e1', display: 'block', fontSize: '0.76rem', marginBottom: '2px' }}>Dual-Camera Ingestion</span>
+                <strong style={{ color: '#ffffff', fontSize: '0.92rem' }}>
                   {detail.photoCount} captures ({detail.laptopPhotosCount} laptop + {detail.mobilePhotosCount} phone)
                 </strong>
               </div>
               <div>
-                <span style={{ color: '#94a3b8', display: 'block' }}>Photo Quota Coverage</span>
-                <strong style={{ color: (detail.photoCoveragePercentage ?? 100) >= 90 ? '#34d399' : '#f87171' }}>
+                <span style={{ color: '#cbd5e1', display: 'block', fontSize: '0.76rem', marginBottom: '2px' }}>Photo Quota Coverage</span>
+                <strong style={{ color: (detail.photoCoveragePercentage ?? 100) >= 90 ? '#34d399' : '#f87171', fontSize: '0.92rem' }}>
                   {Math.round(detail.photoCoveragePercentage ?? 100)}% satisfactory
                 </strong>
               </div>
               <div>
-                <span style={{ color: '#94a3b8', display: 'block' }}>Exam Duration</span>
-                <strong style={{ color: 'white' }}>
+                <span style={{ color: '#cbd5e1', display: 'block', fontSize: '0.76rem', marginBottom: '2px' }}>Exam Duration</span>
+                <strong style={{ color: '#ffffff', fontSize: '0.92rem' }}>
                   {detail.durationMinutes ?? 0} mins (Session: {detail.status})
                 </strong>
               </div>
@@ -456,38 +457,8 @@ export default function ForensicAuditReportModal({ detail, onClose }) {
             </div>
           )}
 
-          {/* Client-Side Forensics & Telemetry Log */}
-          {forensicEvents.length > 0 && (
-            <div>
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'white', marginBottom: '0.6rem' }}>
-                Client OS &amp; Keystroke Forensics Audit Log
-              </h4>
-              <div style={{
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                borderRadius: '6px',
-                padding: '0.75rem 1rem',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
-                fontSize: '0.78rem'
-              }}>
-                {forensicEvents.map((evt, idx) => (
-                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed rgba(255,255,255,0.06)', paddingBottom: '0.35rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>{new Date(evt.eventTime).toLocaleTimeString()}</span>
-                      <strong style={{ color: evt.eventType.includes('BURST') ? '#f87171' : '#fbbf24' }}>
-                        {evt.eventType}
-                      </strong>
-                    </div>
-                    <span style={{ color: '#cbd5e1', maxWidth: '60%', textAlign: 'right', wordBreak: 'break-word' }}>
-                      {evt.metadata}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Forensic Examination Chronological Timeline */}
+          <ReportTimeline detail={detail} />
 
           {/* Invigilator Sign-Off Section */}
           <div style={{
