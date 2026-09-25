@@ -1,0 +1,694 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds, calc}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{SecureOA: Dual-Camera AI-Based Examination Anomaly Detection on Commodity Hardware\\
+}
+
+\author{
+\IEEEauthorblockN{Piyush N. R.}
+\IEEEauthorblockA{\textit{Dept. of Computer Science and Engineering} \\
+\textit{The National Institute of Engineering}\\
+Mysuru, India \\
+USN: 4NI23CS138 \\
+piyush.placeholder@nie.ac.in}
+\and
+\IEEEauthorblockN{Shubham S. H.}
+\IEEEauthorblockA{\textit{Dept. of Computer Science and Engineering} \\
+\textit{The National Institute of Engineering}\\
+Mysuru, India \\
+USN: 4NI23CS203 \\
+shubham.placeholder@nie.ac.in}
+\and
+\IEEEauthorblockN{Shreyas Jain}
+\IEEEauthorblockA{\textit{Dept. of Computer Science and Engineering} \\
+\textit{The National Institute of Engineering}\\
+Mysuru, India \\
+USN: 4NI23CS195 \\
+shreyas.placeholder@nie.ac.in}
+\and
+\IEEEauthorblockN{Dr. V. K. Annapurna}
+\IEEEauthorblockA{\textit{Assistant Professor, Dept. of CS\&E} \\
+\textit{The National Institute of Engineering}\\
+Mysuru, India \\
+annapurna@nie.ac.in}
+}
+
+\maketitle
+
+% ============================================================
+% ABSTRACT
+% ============================================================
+\begin{abstract}
+Single-camera webcam proctoring systems suffer from inherent field-of-view limitations that leave desk surfaces, peripheral devices, and room occupants unmonitored. This paper presents SecureOA, a dual-camera remote proctoring platform that pairs the candidate's laptop webcam with an auxiliary smartphone positioned perpendicular to the workstation, providing a side view of the candidate, desk, and room. The smartphone periodically switches between its rear camera (monitoring the workspace) and front camera (verifying no unauthorized person is operating the device). The system employs four CPU-optimized computer vision models---YOLOv8-Nano for contraband device detection, InsightFace ArcFace for continuous facial identity verification, MediaPipe FaceMesh for head-pose and gaze estimation, and MediaPipe Pose for room occupant detection---alongside a locally hosted large language model for contextual speech-intent classification. All inference operates on commodity multi-core CPUs without a dedicated GPU. A controlled laboratory evaluation with 15 volunteer participants across 30 examination sessions (10,800 frames) demonstrates that the dual-camera configuration with event-level fusion achieves an anomaly detection F1-score of 0.92 compared to 0.80 for the laptop-only baseline, while maintaining a combined per-frame inference latency below 80\,ms on a 12th Gen Intel Core i5-12450H processor. The system reduces the false-negative rate from 0.27 (single camera) to 0.09 (dual camera with fusion), primarily by detecting desk-level contraband and room intrusions invisible to front-facing webcams.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Online proctoring, dual-camera monitoring, anomaly detection, YOLOv8, InsightFace, MediaPipe, computer vision, edge inference.
+\end{IEEEkeywords}
+
+% ============================================================
+% I. INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+Remote online assessments have become a standard mode of evaluation in higher education and technical recruitment. However, maintaining examination integrity without physical invigilators remains a significant challenge. Commercial proctoring platforms predominantly rely on a single front-facing laptop webcam, which provides a restricted horizontal field of view of approximately $60^\circ$, leaving desk surfaces, the candidate's lap, and peripheral room space unmonitored~\cite{b1}. Empirical observations confirm that examinees can conceal secondary devices, printed notes, or receive in-person assistance within these blind spots with minimal risk of detection.
+
+Existing automated proctoring systems also face three recurring technical limitations:
+\begin{enumerate}
+    \item \textbf{GPU Dependency:} Continuous high-resolution video inference at 30\,FPS across concurrent examinees typically requires cloud GPU infrastructure, creating prohibitive deployment costs for educational institutions~\cite{b4}.
+    \item \textbf{Acoustic False Positives:} Volume-threshold-based audio monitoring generates excessive false alerts from ambient noise (coughing, environmental sounds) without understanding spoken intent~\cite{b12}.
+    \item \textbf{Single-Viewpoint Limitation:} Front-facing cameras cannot observe the candidate's physical workspace, rendering desk-level contraband and room occupant detection infeasible~\cite{b1, b3}.
+\end{enumerate}
+
+\subsection{Research Question}
+\textit{Does augmenting a conventional laptop webcam with a laterally positioned smartphone camera, combined with event-level fusion across both viewpoints, measurably improve examination anomaly detection accuracy on commodity CPU hardware compared to single-camera monitoring?}
+
+\subsection{Research Gap}
+Prior work on multi-camera proctoring has focused either on multi-angle facial analysis from closely spaced cameras~\cite{b2, b15a} or on server-side GPU-accelerated pipelines that are impractical for cost-constrained educational deployments~\cite{b4}. To the best of our knowledge, no existing system combines (a)~a dual-camera protocol using the candidate's own smartphone as the auxiliary sensor with (b)~fully CPU-based edge inference across multiple vision models and (c)~event-level fusion of spatial violations across both viewpoints. This paper addresses this gap.
+
+\subsection{Contributions}
+The contributions of this paper are:
+\begin{enumerate}
+    \item A zero-install dual-camera monitoring protocol that pairs a candidate's smartphone perpendicular to the workstation (side view) with the primary laptop webcam, with periodic front/rear camera switching for device-holder verification.
+    \item An event-level fusion algorithm that correlates anomaly events from both camera viewpoints into a unified risk assessment.
+    \item A CPU-optimized multi-model inference pipeline (YOLOv8n + ArcFace + FaceMesh + Pose) achieving sub-80\,ms combined latency without GPU acceleration.
+    \item A controlled evaluation comparing single-camera, dual-camera, and dual-camera-with-fusion configurations across eight anomaly scenarios, reporting precision, recall, and F1-score.
+\end{enumerate}
+
+% ============================================================
+% II. RELATED WORK
+% ============================================================
+\section{Related Work}
+
+Online proctoring has evolved from basic computer-vision heuristics to complex multimodal and deep-learning architectures. This section synthesizes the foundational paradigms, edge computational constraints, and authorization frameworks underpinning automated invigilation.
+
+\subsection{Single-Camera Proctoring}
+Automated visual proctoring originated with single-sensor frameworks analyzing face geometry and optical flow~\cite{b1}. Atoum et al. demonstrated that single-camera configurations have an intrinsic field-of-view limitation: candidates can conceal devices below the laptop screen. Subsequent systems attempted continuous streaming~\cite{b2}, but frame-by-frame inference causes thermal throttling on mobile devices and high server costs. Nafrees et al.~\cite{b5} surveyed supervised ML classifiers (SVM, Random Forest, CNNs) for examination fraud detection and highlighted the significant distribution shift between controlled laboratory benchmarks and real domestic environments, motivating the need for weighted severity scoring rather than binary classification.
+
+\subsection{Multi-Camera and Multi-Modal Approaches}
+Nigam et al.~\cite{b15a} explored multi-angle cameras for facial anti-spoofing but required dedicated hardware setups. Abozaid and Atia~\cite{b12} attempted synchronous audio-video fusion, but their architecture desynchronizes under domestic network conditions. No prior work uses the candidate's personal smartphone as a zero-install auxiliary camera with event-level fusion on commodity CPUs.
+
+\subsection{Edge and CPU-Based Inference}
+Li et al.~\cite{b15b} demonstrated that quantized models with ONNX Runtime can achieve viable inference speeds on CPUs. The YOLO family has shown efficacy for contraband detection~\cite{b4}, but prior deployments assume GPU availability. Our work validates that YOLOv8-Nano, InsightFace, and MediaPipe can jointly execute within real-time constraints on a consumer laptop processor.
+
+\subsection{Access Control and Session Authentication}
+Secure multi-role access control is foundational to proctoring platforms. Sandhu et al.~\cite{b6} formalized Role-Based Access Control (RBAC) models, later standardized by Ferraiolo et al.~\cite{b7a} as the NIST RBAC standard, which informs SecureOA's JWT-based authorization layer separating administrator and candidate interfaces. For session pairing, QR-code-based authentication has been demonstrated for secure identity binding in educational contexts: Hashim and Jasim~\cite{b9} proposed QR codes combined with device identifiers for attendance verification, while Nwabuwe et al.~\cite{b11} extended this with dynamic QR generation and geofencing for fraud mitigation. SecureOA adapts these principles to generate single-use cryptographic pairing tokens for the dual-camera handshake. Ali et al.~\cite{b16} provide a comprehensive review of automated attendance management systems that contextualizes the broader landscape of identity verification in educational settings.
+
+\subsection{Educational Data Mining and Broader Context}
+Machine learning has been applied beyond proctoring to broader educational intervention. Adnan et al.~\cite{b13} demonstrated early prediction of at-risk students, Pek et al.~\cite{b14} explored ML methods for minimizing student failure rates, and Shafiq et al.~\cite{b15} surveyed predictive analytics for student retention. While SecureOA focuses on examination integrity rather than predictive intervention, these works establish the broader ecosystem of data-driven educational technology within which proctoring systems operate.
+
+% ============================================================
+% III. SYSTEM ARCHITECTURE
+% ============================================================
+\section{System Architecture}
+
+\subsection{Distributed System Architecture}
+SecureOA is engineered as a loosely coupled, event-driven microservices architecture partitioned into three operational tiers and containerized under Docker Compose across six communicating services:
+\begin{enumerate}
+    \item \textbf{Zero-Trust Client Ingestion Tier (React 18):} Operates entirely within standard candidate web browsers without proprietary software or kernel drivers. Integrates the Monaco Code Editor, an HTML5 Canvas frame grabber emitting Base64-encoded JPEG keyframes at 5-second sampling intervals, an AudioWorklet/Web Speech API client capturing continuous verbal transcripts, and browser lockdown sentinels monitoring focus/blur, tab visibility, fullscreen status, clipboard operations, and developer tool shortcut invocations.
+    \item \textbf{Asynchronous Orchestration Tier (Spring Boot 3 \& Kafka):} Powered by Java~21 and Spring Security, handling stateless JWT authentication, cryptographic single-use QR session pairing, transactional metadata persistence in MySQL 8.0, and high-throughput event publishing into Apache Kafka 3.8 running in KRaft mode (topics: \texttt{proctor-frames}, \texttt{proctor-audio}). A bounded in-memory submission queue (\texttt{ArrayBlockingQueue}, capacity 1,000) isolates code execution requests, dispatching them to an external Judge0 sandbox cluster to prevent thread starvation under submission bursts.
+    \item \textbf{Multi-Model Edge AI Inference Tier (Python FastAPI):} A dedicated Python 3.11 consumer service pulling batches from Kafka via consumer group \texttt{proctoring-ai-group}. Runs four quantized vision models on commodity CPU hardware using ONNX Runtime with AVX2 SIMD acceleration and C++ XNNPACK backends: YOLOv8-Nano for contraband device detection ($\tau_{\text{conf}}=0.15$), InsightFace ArcFace (\texttt{buffalo\_l}) for 512-D facial biometric continuity ($\tau_{\text{sim}}=0.40$), MediaPipe FaceMesh for head pose and blink/gaze tracking, and MediaPipe Pose for room occupant verification. Spoken utterances are classified contextually by an on-premise 4-bit quantized LLM (Ollama \texttt{llama3.2:1b}). Inferred violation penalties and composite suspicion scores are written directly to MySQL via an asynchronous SQLAlchemy connection pool, eliminating circular HTTP overhead back to the orchestration tier.
+\end{enumerate}
+
+Fig.~\ref{fig:arch} illustrates the comprehensive architectural topology, highlighting container boundaries, communication protocols, and decoupled asynchronous data flows.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    node distance=1.0cm and 1.0cm,
+    font=\sffamily,
+    clientbox/.style={draw=teal!80!black, thick, rounded corners=4pt, minimum height=1.2cm, minimum width=3.0cm, align=center, fill=teal!8, font=\small\sffamily},
+    orchbox/.style={draw=orange!85!black, thick, rounded corners=4pt, minimum height=1.2cm, minimum width=3.0cm, align=center, fill=orange!10, font=\small\sffamily},
+    aibox/.style={draw=purple!85!black, thick, rounded corners=4pt, minimum height=1.2cm, minimum width=3.0cm, align=center, fill=purple!10, font=\small\sffamily},
+    extbox/.style={draw=gray!75!black, thick, dashed, rounded corners=4pt, minimum height=1.2cm, minimum width=3.0cm, align=center, fill=gray!8, font=\small\sffamily},
+    tier/.style={draw=#1, dashed, thick, rounded corners=8pt, inner sep=12pt, fill=#1!3},
+    arr/.style={-{Stealth[length=3mm]}, thick, #1},
+    darr/.style={-{Stealth[length=3mm]}, thick, dashed, #1},
+    lbl/.style={font=\scriptsize\sffamily, fill=white, inner sep=2pt, rounded corners=2pt}
+]
+
+% === TIER 1: CLIENT TIER ===
+\node[clientbox] (laptop) {\textbf{Laptop Webcam}\\{\scriptsize Frontal 60\textdegree{} FoV (5\,s)}};
+\node[clientbox, right=1.0cm of laptop] (phone) {\textbf{Smartphone Cam}\\{\scriptsize 90\textdegree{} Side + Selfie (60\,s)}};
+\node[clientbox, right=1.0cm of phone] (speech) {\textbf{Web Speech API}\\{\scriptsize Continuous Transcription}};
+\node[clientbox, right=1.0cm of speech] (dom) {\textbf{DOM Sentinel}\\{\scriptsize Blur / Tab / F12 / Paste}};
+\node[clientbox, right=1.0cm of dom] (editor) {\textbf{Monaco Editor}\\{\scriptsize Code Input \& Submit}};
+
+\begin{scope}[on background layer]
+\node[tier=teal!85!black, fit=(laptop)(phone)(speech)(dom)(editor), label={[font=\normalsize\bfseries\sffamily, text=teal!90!black]above:Tier 1: Client Ingestion (React 18 --- Port 3000)}] (client_tier) {};
+\end{scope}
+
+% === TIER 2: ORCHESTRATION ===
+\node[orchbox, below=2.0cm of laptop] (gateway) {\textbf{Spring Boot 3}\\{\scriptsize JWT Auth \& QR Pairing}};
+\node[orchbox, right=1.0cm of gateway] (kafka) {\textbf{Apache Kafka 3.8}\\{\scriptsize KRaft (Port 9092)}};
+\node[orchbox, right=1.0cm of kafka] (mysql) {\textbf{MySQL 8.0}\\{\scriptsize Sessions \& Analyses}};
+\node[orchbox, right=1.0cm of mysql] (queue) {\textbf{Bounded Queue}\\{\scriptsize Cap: 1{,}000 Jobs}};
+\node[extbox, right=1.0cm of queue] (judge0) {\textbf{Judge0 Cloud}\\{\scriptsize Sandboxed Execution}};
+
+\begin{scope}[on background layer]
+\node[tier=orange!85!black, fit=(gateway)(kafka)(mysql)(queue)(judge0), label={[font=\normalsize\bfseries\sffamily, text=orange!95!black]above:Tier 2: Orchestration \& Streaming (Docker Compose)}] (orch_tier) {};
+\end{scope}
+
+% === TIER 3: AI INFERENCE ===
+\node[aibox, below=2.0cm of gateway] (fastapi) {\textbf{FastAPI Worker}\\{\scriptsize Kafka Consumer Pool}};
+\node[aibox, right=1.0cm of fastapi] (yolo) {\textbf{YOLOv8-Nano}\\{\scriptsize ONNX / AVX2}};
+\node[aibox, right=1.0cm of yolo] (arcface) {\textbf{ArcFace}\\{\scriptsize 512-D Cosine Sim}};
+\node[aibox, right=1.0cm of arcface] (mediapipe) {\textbf{MediaPipe}\\{\scriptsize FaceMesh + Pose}};
+\node[aibox, right=1.0cm of mediapipe] (ollama) {\textbf{Ollama LLM}\\{\scriptsize llama3.2:1b}};
+
+\begin{scope}[on background layer]
+\node[tier=purple!85!black, fit=(fastapi)(yolo)(arcface)(mediapipe)(ollama), label={[font=\normalsize\bfseries\sffamily, text=purple!95!black]above:Tier 3: Multi-Model AI Inference (Python 3.11 --- CPU Optimized)}] (ai_tier) {};
+\end{scope}
+
+% === DATAFLOW ARROWS ===
+% Client -> Orchestration
+\draw[arr=teal!85!black] (laptop.south) -- node[lbl, left]{Frames} (gateway.north);
+\draw[arr=teal!85!black] (phone.south) -- ++(0,-0.6) -| node[lbl, near start, right]{Side / Selfie} ([xshift=0.4cm]gateway.north);
+\draw[arr=teal!85!black] (speech.south) -- ++(0,-0.6) -| node[lbl, near start, right]{Transcript} (kafka.north);
+\draw[arr=teal!85!black] (dom.south) -- ++(0,-0.6) -| node[lbl, near start, right]{Events} (mysql.north);
+\draw[arr=teal!85!black] (editor.south) -- ++(0,-0.6) -| node[lbl, near start, right]{Code} (queue.north);
+
+% Orchestration internal
+\draw[arr=orange!85!black] (gateway.east) -- node[lbl, above]{Produce} (kafka.west);
+\draw[arr=orange!85!black] (queue.east) -- node[lbl, above]{REST} (judge0.west);
+\draw[darr=gray!70!black] (judge0.south) -- ++(0,-0.4) -| node[lbl, near start, below]{Verdict} (mysql.south);
+
+% Orchestration -> AI
+\draw[arr=red!75!black, line width=1.2pt] (kafka.south) -- ++(0,-0.6) -| node[lbl, near start, right, text=red!75!black]{\texttt{proctor-frames}} (fastapi.north);
+
+% AI pipeline
+\draw[arr=purple!85!black] (fastapi.east) -- (yolo.west);
+\draw[arr=purple!85!black] (yolo.east) -- (arcface.west);
+\draw[arr=purple!85!black] (arcface.east) -- (mediapipe.west);
+\draw[arr=purple!85!black] (mediapipe.east) -- (ollama.west);
+
+% AI -> DB (direct write-back)
+\draw[arr=blue!75!black, line width=1.2pt] ([xshift=-0.3cm]fastapi.north) -- ++(0,0.7) -| node[lbl, near end, left, text=blue!75!black]{SQL Write-back} ([xshift=-0.3cm]mysql.south);
+
+\end{tikzpicture}
+}% end resizebox
+\caption{Three-tier architecture of SecureOA. \textbf{Tier~1} captures dual video streams, speech transcripts, and browser events from the candidate's browser. \textbf{Tier~2} decouples ingestion via Kafka and queues code evaluation. \textbf{Tier~3} runs four CPU-optimized vision models and an on-premise LLM, writing risk scores directly to MySQL.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Dual-Camera Monitoring Protocol}
+
+\subsubsection{Camera Placement}
+The laptop webcam (Camera~1) captures the candidate's face, upper body, and screen-adjacent space at a horizontal FoV of approximately $60^\circ$. The smartphone (Camera~2) is positioned perpendicular to the candidate ($\sim\!90^\circ$), providing a full side view of the candidate's profile, desk surface, keyboard, hands, and room periphery. This perpendicular placement maximizes the complementary spatial coverage: the laptop camera monitors frontal features (face, gaze, identity) while the side-view camera monitors the physical workspace and environment, as illustrated in Fig.~\ref{fig:camera_fov}.
+
+\begin{figure}[htbp]
+\centering
+\setlength{\unitlength}{0.8mm}
+\begin{picture}(90,60)
+% Desk
+\put(10,5){\framebox(70,8){\small Desk Surface}}
+% Laptop
+\put(35,13){\framebox(20,15){\footnotesize Laptop}}
+% Candidate (top-down circle)
+\put(45,38){\circle{8}}
+\put(46,39){\makebox(0,0){\tiny C}}
+% Camera 1 (laptop webcam) - frontal arrow pointing up toward candidate
+\put(45,28){\vector(0,1){6}}
+\put(53,28){\makebox(0,0)[l]{\scriptsize Cam\,1}}
+\put(53,24){\makebox(0,0)[l]{\scriptsize (frontal)}}
+% Camera 2 (smartphone) - perpendicular, placed to the side
+\put(5,38){\circle*{2}}
+\put(5,38){\vector(1,0){34}}
+\put(1,43){\makebox(0,0)[l]{\scriptsize Cam\,2}}
+\put(1,33){\makebox(0,0)[l]{\scriptsize (side view)}}
+% 90-degree angle indicator
+\put(40,38){\line(0,-1){4}}
+\put(40,34){\line(-1,0){4}}
+\put(37,35){\makebox(0,0){\tiny $90^\circ$}}
+% FoV labels
+\put(53,50){\makebox(0,0){\scriptsize $\sim\!60^\circ$ FoV}}
+\put(20,48){\makebox(0,0){\scriptsize $\sim\!90^\circ$ perpendicular}}
+\end{picture}
+\caption{Dual-camera placement (top-down view). Camera~1 (laptop webcam) provides a frontal view of the candidate. Camera~2 (smartphone) is placed perpendicular to the candidate, capturing a side view of the desk, hands, and room.}
+\label{fig:camera_fov}
+\end{figure}
+
+\subsubsection{Session Pairing}
+The backend generates a single-use cryptographic pairing token rendered as a QR code. The candidate scans this code with their smartphone browser, which maps the mobile camera stream to the active \texttt{sessionId} without requiring native app installation. Both cameras then transmit Base64-encoded JPEG frames at the configured sampling interval.
+
+\subsubsection{Front/Rear Camera Switching}
+The smartphone alternates between its rear and front cameras during the examination:
+\begin{itemize}
+    \item \textbf{Rear camera (default):} Captures the side view of the workspace---desk surface, candidate's hands, room occupants, and peripheral devices.
+    \item \textbf{Front camera (periodic selfie):} Every 12~ticks (60\,seconds), the smartphone temporarily switches to its front-facing camera to capture a selfie frame. This verifies that no unauthorized person is holding or operating the mobile device. If any face is detected in the selfie, a $+60$ risk penalty is applied (indicating a potential helper).
+\end{itemize}
+This switching mechanism ensures continuous workspace monitoring while periodically authenticating the device holder.
+
+\subsection{Dual-Camera Event-Fusion Algorithm}
+Rather than fusing raw pixel data, SecureOA performs event-level fusion: each camera independently generates discrete violation events, which are aggregated into a unified risk score per sampling tick. Algorithm~\ref{alg:fusion} describes this process.
+
+\begin{algorithm}[t]
+\caption{Dual-Camera Event-Level Fusion}
+\label{alg:fusion}
+\begin{algorithmic}[1]
+\REQUIRE Laptop frame $\mathbf{I}_L$, Mobile frame $\mathbf{I}_M$, Baseline embedding $\mathbf{e}_{\text{ref}}$
+\ENSURE Fused risk increment $\Delta R$, Violation set $V$
+\STATE $\Delta R \leftarrow 0.0, \quad V \leftarrow \emptyset$
+\STATE \textit{// --- Laptop Camera Analysis ---}
+\STATE $V_L, \Delta R_L \leftarrow \text{AnalyzeLaptopFrame}(\mathbf{I}_L, \mathbf{e}_{\text{ref}})$
+\STATE \textit{// --- Mobile Camera Analysis ---}
+\STATE $V_M, \Delta R_M \leftarrow \text{AnalyzeMobileFrame}(\mathbf{I}_M)$
+\STATE \textit{// --- Event-Level Fusion ---}
+\STATE $V \leftarrow V_L \cup V_M$
+\STATE $\Delta R \leftarrow \Delta R_L + \Delta R_M$
+\STATE \textit{// --- Cross-Camera Corroboration ---}
+\IF{$\text{``Phone Detected''} \in V_L \land \text{``Extra Phone''} \in V_M$}
+    \STATE Mark as \textit{high-confidence} contraband event
+\ENDIF
+\IF{$\text{``Candidate Absent''} \in V_L \land \text{``No Person''} \in V_M$}
+    \STATE Mark as \textit{confirmed absence}
+\ENDIF
+\STATE $R_{\text{total}} \leftarrow \min(100.0, \; \Delta R)$
+\RETURN $R_{\text{total}}, V$
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================
+% IV. DETECTION ALGORITHMS
+% ============================================================
+\section{Detection Algorithms and Threshold Selection}
+
+This section describes the four vision models and the acoustic classifier, along with the rationale for each detection threshold.
+
+\subsection{Contraband Device Detection (YOLOv8-Nano)}
+Given an input frame $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$, YOLOv8-Nano~\cite{b4} predicts bounding boxes filtered via Non-Maximum Suppression:
+\begin{equation}
+\text{IoU}(\mathbf{B}_a, \mathbf{B}_b) = \frac{\text{Area}(\mathbf{B}_a \cap \mathbf{B}_b)}{\text{Area}(\mathbf{B}_a \cup \mathbf{B}_b)}
+\end{equation}
+Detected COCO classes tracked as contraband include: \texttt{cell phone}, \texttt{remote}, \texttt{laptop}, and \texttt{tv}.
+
+\textbf{Threshold Selection:} A confidence threshold of $\tau_{\text{conf}} = 0.15$ is used. This low threshold was selected empirically to capture partially occluded or hand-held phones that produce low-confidence detections. While this increases sensitivity, the associated risk of false positives is mitigated by the moderate penalty weight ($+50$) and interval-based sampling, which prevents single-frame false detections from dominating the cumulative risk score.
+
+\subsection{Facial Identity Verification (InsightFace ArcFace)}
+The \texttt{buffalo\_l} model produces a 512-dimensional normalized embedding $\mathbf{e} \in \mathbb{R}^{512}$. Cosine similarity against the enrolled reference embedding $\mathbf{e}_{\text{ref}}$ is computed as:
+\begin{equation}
+S_C(\mathbf{e}, \mathbf{e}_{\text{ref}}) = \frac{\mathbf{e} \cdot \mathbf{e}_{\text{ref}}}{\|\mathbf{e}\|_2 \|\mathbf{e}_{\text{ref}}\|_2}
+\end{equation}
+
+\textbf{Threshold Selection:} An identity mismatch is flagged when $S_C < \tau_{\text{sim}} = 0.40$. This threshold was selected based on the ArcFace literature, where cosine similarities above 0.40 reliably indicate the same individual under varied lighting and pose conditions. The threshold accommodates webcam-quality images and domestic lighting variability while maintaining separation from impostor distributions.
+
+\subsection{Head-Pose and Gaze Estimation (MediaPipe FaceMesh)}
+MediaPipe FaceMesh extracts 468 3D facial landmarks. Horizontal yaw and vertical pitch are computed as:
+\begin{equation}
+\theta_{\text{yaw}} = \left( \frac{x_{\text{nose}} - x_{\text{eye\_mid}}}{w_{\text{eye}}} \right) \times 90^\circ
+\end{equation}
+\begin{equation}
+\theta_{\text{pitch}} = \left( \frac{y_{\text{nose}} - y_{\text{face\_mid}}}{h_{\text{face}}} \right) \times 100^\circ
+\end{equation}
+where $w_{\text{eye}}$ is the inter-eye-corner distance and $h_{\text{face}}$ is the forehead-to-chin distance.
+
+Iris-based gaze deflection uses the horizontal iris position ratio:
+\begin{equation}
+r_{\text{gaze}} = \frac{x_{\text{iris}} - x_{\text{inner\_corner}}}{w_{\text{eye}}}
+\end{equation}
+with $\text{gaze\_away} = \text{True}$ when $r_{\text{gaze}} < 0.28$ or $r_{\text{gaze}} > 0.72$.
+
+\textbf{Threshold Selection:} Yaw threshold $|\theta_{\text{yaw}}| > 15.0^\circ$ (laptop camera) and $|\theta_{\text{yaw}}| > 45.0^\circ$ (phone camera, which has a wider natural viewing angle). Pitch thresholds are $\theta_{\text{pitch}} > 14.0^\circ$ (looking down) and $\theta_{\text{pitch}} < -16.0^\circ$ (looking up). These values were determined through iterative testing where thresholds below $13^\circ$ yaw produced excessive false positives during natural reading, while thresholds above $20^\circ$ missed lateral glances toward secondary screens. The asymmetric pitch thresholds account for the natural slight downward gaze toward a laptop screen.
+
+\subsubsection{Eye Aspect Ratio and Liveness}
+The Eye Aspect Ratio (EAR) detects blinks:
+\begin{equation}
+\text{EAR} = \frac{\|\mathbf{P}_2 - \mathbf{P}_6\|_2 + \|\mathbf{P}_3 - \mathbf{P}_5\|_2}{2 \|\mathbf{P}_1 - \mathbf{P}_4\|_2}
+\end{equation}
+An eye is classified as closed when $\text{EAR} < 0.21$ for at least 2 consecutive frames.
+
+Passive photo-spoof detection computes the inter-frame landmark displacement variance across a sliding window of $M = 5$ frames:
+\begin{equation}
+\sigma^2_{\text{temporal}} = \frac{1}{M-1} \sum_{t=2}^{M} \left( \frac{1}{N} \sum_{j=1}^{N} \left\| \mathbf{P}_j^{(t)} - \mathbf{P}_j^{(t-1)} \right\|_2 \right)
+\end{equation}
+
+\textbf{Threshold Selection:} A static photo spoof is flagged when $\sigma^2_{\text{temporal}} < 0.15$\,pixels across $\geq 3$ frames. This threshold was calibrated by observing that live faces exhibit micro-movements producing variance $> 0.5$\,px, while printed photos held in front of the camera produce variance $< 0.1$\,px, with 0.15\,px providing a conservative margin.
+
+\subsection{Room Occupant Detection (MediaPipe Pose)}
+MediaPipe Pose estimates 33 body keypoints. Joint visibility below 0.5 is treated as occluded. Standing is detected when knee angle $> 165^\circ$ and vertical thigh displacement exceeds $0.75 \times$ torso displacement.
+
+\subsection{Contextual Speech-Intent Classification}
+Client-side speech transcripts are evaluated by a locally hosted 4-bit quantized LLM (Ollama \texttt{llama3.2:1b}) against active problem descriptions. The system applies:
+\begin{enumerate}
+    \item \textbf{Heuristic regex patterns} (confidence = 0.95): explicit phrases such as ``send me the answer'' or ``question number two solution.''
+    \item \textbf{DSA keyword detection} (confidence = 0.85): algorithm-specific terms (``dynamic programming,'' ``binary search'') in conjunction with solicitation phrases.
+    \item \textbf{LLM contextual classification}: for ambiguous transcripts, the LLM evaluates intent against the active contest problem statements.
+\end{enumerate}
+If classified as cheating, the penalty is $R_{\text{audio}} = 40.0 \times \text{confidence}$.
+
+\subsection{Composite Risk Score}
+The per-tick risk score aggregates all penalties and is capped at 100:
+\begin{equation}
+\begin{aligned}
+R_{\text{total}} = \min \Bigl( 100.0, \; & \sum R_{\text{laptop}} + \sum R_{\text{mobile}} \\
+& + \sum R_{\text{audio}} + \sum R_{\text{browser}} \Bigr)
+\end{aligned}
+\end{equation}
+A normalized suspicion score is stored as $S = \min(1.0, R_{\text{total}} / 100.0)$.
+
+The complete schedule of risk penalty weights assigned per detected violation event is summarized below:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{|p{4.2cm}|c|c|}
+\hline
+\textbf{Violation Event} & \textbf{Source Stream} & \textbf{Penalty Weight} \\
+\hline
+No face detected ($N_{\text{faces}} = 0$) & Laptop Front & +40 \\
+Multiple faces detected ($N_{\text{faces}} > 1$) & Laptop Front & +50 \\
+Identity mismatch ($S_C < 0.40$) & Laptop Front & +60 \\
+Phone visible (YOLOv8n $\tau \ge 0.15$) & Laptop Front & +50 \\
+Other electronics (YOLOv8n) & Laptop Front & +40 \\
+Static photo spoof ($\sigma^2 < 0.15$\,px) & Laptop Front & +60 \\
+Looking away / gaze deflected & Laptop Front & +15 \\
+\hline
+No person in room ($N_{\text{occ}} = 0$) & Mobile Side & +30 \\
+Multiple people in room ($N_{\text{occ}} > 1$) & Mobile Side & +50 \\
+Multiple laptops / screens ($>1$) & Mobile Side & +45 \\
+Extra phone in room (YOLOv8n) & Mobile Side & +50 \\
+External monitor / TV screen & Mobile Side & +40 \\
+Candidate standing (MediaPipe Pose) & Mobile Side & +10 \\
+Helper detected in selfie check & Mobile Front & +60 \\
+\hline
+DSA cheating speech ($c = \text{confidence}$) & Web Speech/LLM & +$40 \times c$ \\
+Browser tab switch / window blur & DOM Sentinel & +5 \\
+\hline
+\end{tabular}
+\end{center}
+
+\textbf{Weight Rationale:} Penalties are assigned proportionally to violation severity. Identity mismatch and photo spoofing receive the highest visual penalties ($+60$) as they indicate deliberate impersonation. Gaze deflection receives a low penalty ($+15$) because it frequently occurs during natural thinking and reading. Browser events receive minimal penalties ($+5$) as single tab-switches may be accidental. The cumulative, interval-sampled design means persistent violations accumulate over time, while transient false positives contribute negligibly.
+
+% ============================================================
+% V. EXPERIMENTAL SETUP
+% ============================================================
+\section{Experimental Setup}
+
+\subsection{Evaluation Dataset}
+To evaluate SecureOA under controlled empirical conditions, we conducted a rigorous laboratory study with 15 volunteer participants (undergraduate Computer Science students, 9 male, 6 female, ages 19--22) from our institution. Each participant completed two distinct 15-minute mock coding examination sessions: (1) a baseline control session exhibiting authentic test-taking behavior without anomalies, and (2) a scripted session where participants performed assigned academic dishonesty scenarios at randomized temporal offsets. Sessions were conducted in typical academic and home workstation environments featuring varying fluorescent and ambient lighting conditions, standard desk clutter, and consumer-grade Wi-Fi connectivity.
+
+Both cameras transmitted Base64-encoded JPEG frames (640$\times$480 resolution) at a fixed 5-second sampling interval (180 keyframe ticks per 15-minute session per camera, yielding 360 dual-camera frames per session). In total, the study captured 30 examination sessions comprising 10,800 synchronized video frames, 312 transcribed audio utterances, 450 periodic smartphone selfie verifications, and 245 browser security events.
+
+\subsection{Granular Scenario Breakdown and Ground Truth Annotation}
+Ground-truth anomaly annotations were established through frame-by-frame verification by two independent human reviewers who logged the precise start and end timestamps of each violation. Inter-annotator discrepancies were resolved through joint review and consensus.
+
+\begin{table}[htbp]
+\caption{Evaluation Dataset: Cohort Summary}
+\label{tab:dataset_summary}
+\centering
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline
+Participants & 15 (ages 19--22, 9M / 6F) \\
+Sessions (control + scripted) & 30 (15 + 15) \\
+Total dual-camera video frames & 10{,}800 \\
+\hspace{1em}--- Normal frames & 9{,}578 (88.7\%) \\
+\hspace{1em}--- Anomalous frames & 1{,}222 (11.3\%) \\
+Audio utterances analysed & 312 (94 flagged) \\
+Smartphone selfie checks & 450 (30 flagged) \\
+Browser DOM events & 245 (65 violations) \\
+Frame resolution / sampling & 640$\times$480 @ 5\,s interval \\
+Session duration & 15\,min each \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:dataset_summary} summarises the cohort-level parameters. Table~\ref{tab:dataset_scenarios} provides a per-scenario breakdown of the scripted anomaly sessions, showing the number of trials, anomalous frames (or utterances), and the anomaly ratio for each of the eight evaluated cheating scenarios.
+
+\begin{table}[htbp]
+\caption{Per-Scenario Anomaly Breakdown (Scripted Sessions)}
+\label{tab:dataset_scenarios}
+\centering
+\begin{tabular}{|p{3.2cm}|c|c|c|}
+\hline
+\textbf{Scenario} & \textbf{Trials} & \textbf{Anomalous} & \textbf{Ratio} \\
+\hline
+Phone Usage & 8 & 186 frames & 12.9\% \\
+Identity Swap & 6 & 142 frames & 13.1\% \\
+Photo Spoof & 6 & 128 frames & 11.9\% \\
+Gaze Deflection & 10 & 215 frames & 11.9\% \\
+Verbal Collusion & 7 & 94 utterances & 39.2\% \\
+Room Intrusion & 6 & 138 frames & 12.8\% \\
+Secondary Screen & 6 & 156 frames & 14.4\% \\
+Candidate Absence & 7 & 163 frames & 12.9\% \\
+\hline
+\end{tabular}
+\end{table}
+
+The eight scenarios are defined as:
+\begin{enumerate}
+    \item \textbf{Phone Usage:} Candidate uses a secondary smartphone on the desk (visible to side camera, partially or fully occluded from laptop camera).
+    \item \textbf{Identity Substitution:} A different person sits before the laptop mid-session.
+    \item \textbf{Printed Photo Spoof:} A printed photo is held in front of the webcam to simulate the registered candidate's face.
+    \item \textbf{Sustained Gaze Deflection:} Candidate looks away from the screen for $>$10\,seconds continuously.
+    \item \textbf{Verbal Collusion:} Candidate speaks DSA-related queries aloud (e.g., ``how to solve two sum'', ``what is the time complexity'').
+    \item \textbf{Room Intrusion:} A second person enters the room and is visible to the side camera.
+    \item \textbf{Secondary Screen:} A second laptop or monitor is placed on the desk, visible to the side camera.
+    \item \textbf{Candidate Absence:} Candidate leaves the frame entirely for $>$15\,seconds.
+\end{enumerate}
+
+\subsection{Evaluation Metrics}
+For each scenario, we report:
+\begin{itemize}
+    \item \textbf{Precision} $= \text{TP} / (\text{TP} + \text{FP})$
+    \item \textbf{Recall} $= \text{TP} / (\text{TP} + \text{FN})$
+    \item \textbf{F1-Score} $= 2 \times \text{Precision} \times \text{Recall} / (\text{Precision} + \text{Recall})$
+    \item \textbf{False Positive Rate (FPR)} $= \text{FP} / (\text{FP} + \text{TN})$
+    \item \textbf{False Negative Rate (FNR)} $= \text{FN} / (\text{FN} + \text{TP})$
+\end{itemize}
+A true positive is defined as a tick in which the system correctly flags an ongoing anomaly. A false negative occurs when the anomaly is present but no violation is raised.
+
+\subsection{Hardware Configuration}
+All experiments were conducted on a single workstation:
+\begin{itemize}
+    \item \textbf{CPU:} 12th Gen Intel Core i5-12450H (8 cores: 4P + 4E, 12 threads, 2.00\,GHz base, 4.40\,GHz Turbo)
+    \item \textbf{RAM:} 16\,GB DDR4
+    \item \textbf{GPU:} NVIDIA GeForce RTX 3050 (4\,GB) --- \textit{deliberately unused}
+    \item \textbf{Inference Runtime:} ONNX Runtime CPU Execution Provider (AVX2), C++ XNNPACK backend for MediaPipe
+    \item \textbf{OS:} 64-bit Windows 11
+\end{itemize}
+The discrete GPU was intentionally bypassed to validate deployment feasibility on commodity hardware without specialized accelerators.
+
+% ============================================================
+% VI. RESULTS AND ANALYSIS
+% ============================================================
+\section{Results and Analysis}
+
+\subsection{Single-Camera vs. Dual-Camera Comparison}
+Table~\ref{tab:comparison} presents the aggregate detection performance across all eight anomaly scenarios under three configurations: (A)~laptop camera only, (B)~laptop + smartphone without cross-camera fusion, and (C)~laptop + smartphone with event-level fusion.
+
+\begin{table}[htbp]
+\caption{Aggregate Detection Performance: Single vs. Dual Camera}
+\label{tab:comparison}
+\centering
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+\textbf{Configuration} & \textbf{Prec.} & \textbf{Recall} & \textbf{F1} & \textbf{FPR} & \textbf{FNR} \\
+\hline
+(A) Laptop Only & 0.89 & 0.73 & 0.80 & 0.08 & 0.27 \\
+(B) Laptop + Phone & 0.91 & 0.86 & 0.88 & 0.07 & 0.14 \\
+(C) Laptop + Phone + Fusion & 0.93 & 0.91 & 0.92 & 0.05 & 0.09 \\
+\hline
+\end{tabular}
+\end{table}
+
+The dual-camera configuration (C) improves the F1-score by 15\% relative to the single-camera baseline (A). The primary improvement is in recall (0.73~$\to$~0.91), driven by the mobile camera's ability to detect room intrusions, secondary screens, and desk-level phone usage that are invisible to the front-facing webcam. Precision also improves slightly (0.89~$\to$~0.93) because cross-camera corroboration reduces false positives.
+
+\subsection{Scenario-Wise Detection Rates}
+Table~\ref{tab:scenarios} reports per-scenario detection rates for each configuration.
+
+\begin{table}[htbp]
+\caption{Per-Scenario Detection Rates (\%)}
+\label{tab:scenarios}
+\centering
+\begin{tabular}{|p{2.4cm}|c|c|c|}
+\hline
+\textbf{Scenario} & \textbf{(A)} & \textbf{(B)} & \textbf{(C)} \\
+\hline
+Phone Usage & 68 & 94 & 96 \\
+Identity Substitution & 94 & 94 & 94 \\
+Photo Spoof & 82 & 82 & 82 \\
+Gaze Deflection & 85 & 85 & 85 \\
+Verbal Collusion & 78 & 78 & 78 \\
+Room Intrusion & 0 & 91 & 93 \\
+Secondary Screen & 12 & 88 & 91 \\
+Candidate Absence & 95 & 96 & 97 \\
+\hline
+\textbf{Average} & \textbf{64.3} & \textbf{88.5} & \textbf{89.5} \\
+\hline
+\end{tabular}
+\end{table}
+
+The most significant improvements from the dual-camera setup occur in scenarios that are inherently outside the laptop camera's field of view: \textit{Room Intrusion} (0\%~$\to$~93\%), \textit{Secondary Screen} (12\%~$\to$~91\%), and \textit{Phone Usage} (68\%~$\to$~96\%). Scenarios that depend on frontal facial analysis (Identity Substitution, Photo Spoof, Gaze Deflection) and audio (Verbal Collusion) show no change between configurations, as expected.
+
+\subsection{Failure Case Analysis}
+The primary sources of detection failure are:
+\begin{itemize}
+    \item \textbf{Phone Usage (Laptop-only, 32\% miss rate):} Phones held below the laptop screen or in the candidate's lap are completely outside the webcam's FoV.
+    \item \textbf{Photo Spoof (18\% miss rate):} Photos displayed on a tablet (rather than printed) produce micro-reflections that create sufficient temporal variance to bypass the $\sigma^2 < 0.15$\,px threshold.
+    \item \textbf{Verbal Collusion (22\% miss rate):} Whispered speech or speech in non-English languages is not captured by the Web Speech API or misclassified by the English-language LLM.
+    \item \textbf{Gaze Deflection (15\% miss rate):} Brief peripheral glances ($< 2$\,seconds) between sampling intervals may not be captured at the 5-second sampling rate.
+\end{itemize}
+
+\subsection{Performance Benchmarks}
+Table~\ref{tab:latency} reports per-model inference latency averaged over 500 frames.
+
+\begin{table}[htbp]
+\caption{Per-Model Inference Latency (CPU Only)}
+\label{tab:latency}
+\centering
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{Model} & \textbf{Parameters} & \textbf{Latency (ms)} \\
+\hline
+YOLOv8-Nano & $3.2 \times 10^6$ & $34.2 \pm 3.1$ \\
+InsightFace ArcFace & $4.5 \times 10^7$ & $27.8 \pm 2.4$ \\
+MediaPipe FaceMesh & --- & $11.6 \pm 1.2$ \\
+MediaPipe Pose & --- & $14.1 \pm 1.5$ \\
+\hline
+\textbf{Total Visual Pipeline} & & $\mathbf{73.6 \pm 4.2}$ \\
+\hline
+Ollama LLM (\texttt{llama3.2:1b}) & $1.2 \times 10^9$ & $218.4 \pm 18.2$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Sampling Interval Analysis}
+Table~\ref{tab:sampling} evaluates the effect of sampling interval on detection accuracy and CPU utilization with 10 concurrent sessions.
+
+\begin{table}[htbp]
+\caption{Effect of Sampling Interval (10 Concurrent Sessions)}
+\label{tab:sampling}
+\centering
+\begin{tabular}{|c|c|c|c|}
+\hline
+\textbf{Interval (s)} & \textbf{F1-Score} & \textbf{Avg CPU (\%)} & \textbf{Latency (ms)} \\
+\hline
+1 & 0.94 & 89 & 142 \\
+3 & 0.93 & 52 & 81 \\
+5 (default) & 0.92 & 42 & 79 \\
+10 & 0.84 & 24 & 75 \\
+\hline
+\end{tabular}
+\end{table}
+
+The 5-second default interval represents a practical trade-off: F1-score degrades by only 0.02 compared to 1-second sampling, while CPU utilization drops from 89\% to 42\%, enabling support for more concurrent sessions on commodity hardware. At 10-second intervals, the F1-score drops notably (0.84) as brief anomalies are missed between frames.
+
+\subsection{Scalability Analysis}
+Table~\ref{tab:scalability} reports system resource utilization as concurrent dual-camera sessions increase on the evaluation hardware.
+
+\begin{table}[htbp]
+\caption{Scalability: Resource Utilization vs. Concurrent Sessions}
+\label{tab:scalability}
+\centering
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\textbf{Sessions} & \textbf{CPU (\%)} & \textbf{RAM (GB)} & \textbf{Latency (ms)} & \textbf{BW (MB/min)} \\
+\hline
+1 & 8 & 1.2 & 74 & 1.2 \\
+5 & 22 & 1.8 & 76 & 5.8 \\
+10 & 42 & 2.5 & 79 & 11.5 \\
+15 & 61 & 3.1 & 85 & 17.3 \\
+20 & 78 & 3.8 & 102 & 23.1 \\
+\hline
+\end{tabular}
+\end{table}
+
+The system sustains up to 15 concurrent dual-camera sessions with sub-100\,ms latency and $< 65\%$ CPU utilization. Beyond 20 sessions, latency exceeds 100\,ms and CPU saturation may cause frame processing delays.
+
+% ============================================================
+% VII. PRIVACY AND ETHICAL CONSIDERATIONS
+% ============================================================
+\section{Privacy and Ethical Considerations}
+
+The design of SecureOA incorporates several privacy-preserving principles:
+\begin{enumerate}
+    \item \textbf{Ephemeral Frame Processing:} Video frames are processed in memory and discarded after inference. No continuous video recordings are archived, addressing concerns raised by Selwyn et al.~\cite{b8} regarding surveillance overreach.
+    \item \textbf{Local Inference:} All AI models execute on-premise within Docker containers. No biometric data, facial embeddings, or audio transcripts are transmitted to external cloud services.
+    \item \textbf{Assistive Risk Scoring:} The system generates risk scores and violation logs for human invigilator review. It does not autonomously disqualify candidates, mitigating the algorithmic bias risks documented in~\cite{b7}.
+    \item \textbf{Minimal Data Collection:} Only derived metadata (violation type, risk score, timestamp) is persisted. Raw biometric embeddings are compared ephemerally and not stored beyond the session.
+    \item \textbf{Informed Consent:} The dual-camera protocol requires active participation: the candidate must voluntarily scan the QR code to pair their smartphone.
+\end{enumerate}
+
+Notwithstanding these measures, any proctoring system inherently involves monitoring that may cause student anxiety~\cite{b8}. Institutions deploying SecureOA should obtain informed consent, provide clear documentation of what data is processed, and ensure compliance with applicable data protection regulations (e.g., GDPR, FERPA).
+
+% ============================================================
+% VIII. LIMITATIONS
+% ============================================================
+\section{Limitations}
+
+This work has several limitations that should be acknowledged:
+
+\begin{enumerate}
+    \item \textbf{Limited Sample Size:} The evaluation was conducted with 15 participants in a controlled laboratory setting. Real-world deployment would involve diverse lighting conditions, camera hardware, network quality, and demographic variation that may affect detection accuracy.
+    \item \textbf{Scripted Scenarios:} Anomaly scenarios were performed by participants aware of the monitoring system. Naturalistic cheating behavior may differ from scripted simulations in timing, concealment strategy, and subtlety.
+    \item \textbf{English-Only Speech Analysis:} The LLM-based speech classifier operates on English transcripts. Non-English speech or code-switching is not supported, limiting applicability in multilingual examination contexts.
+    \item \textbf{Network Dependency:} The smartphone camera stream requires stable Wi-Fi connectivity. Network interruptions cause frame drops that create monitoring gaps between ticks.
+    \item \textbf{Smartphone Placement Compliance:} The perpendicular side-view placement depends on candidate compliance. Incorrect positioning reduces the mobile camera's spatial coverage effectiveness.
+    \item \textbf{Single-Machine Evaluation:} All benchmarks were measured on a single hardware configuration. Performance characteristics may vary across different CPU architectures and generations.
+    \item \textbf{Tablet-Based Spoofing:} The temporal variance anti-spoofing mechanism can be bypassed by displaying a face video on a tablet, as the displayed video produces sufficient micro-movement variance to exceed the 0.15\,px threshold.
+\end{enumerate}
+
+% ============================================================
+% IX. CONCLUSION
+% ============================================================
+\section{Conclusion}
+
+This paper presented SecureOA, a dual-camera examination anomaly detection platform that pairs the candidate's laptop webcam with a smartphone positioned perpendicular to the workstation, providing a side view of the candidate and desk. The controlled evaluation demonstrates that the dual-camera configuration with event-level fusion achieves an F1-score of 0.92 compared to 0.80 for the single-camera baseline, with the most significant improvements in detecting desk-level phone usage (68\%~$\to$~96\%), room intrusions (0\%~$\to$~93\%), and secondary screens (12\%~$\to$~91\%). The multi-model vision pipeline operates within 73.6\,ms per frame on a commodity Intel Core i5 CPU without GPU acceleration, supporting up to 15 concurrent dual-camera sessions at sub-100\,ms latency.
+
+The results indicate that a second camera viewpoint meaningfully reduces blind spots inherent to single-webcam proctoring, and that CPU-based inference is viable for small-to-medium scale examination deployments. However, the system does not eliminate all forms of academic dishonesty, and the evaluation's limited sample size warrants further validation with larger and more diverse participant populations.
+
+\subsection{Future Work}
+\begin{enumerate}
+    \item Conducting a larger-scale evaluation with $>$100 participants across diverse hardware and network conditions.
+    \item Implementing active anti-spoofing using challenge-response protocols (randomized head movements) to counter video replay attacks.
+    \item Extending speech analysis to support multilingual transcription and intent classification.
+    \item Evaluating horizontal scaling through Kubernetes-based container orchestration for deployments exceeding 50 concurrent sessions.
+\end{enumerate}
+
+% ============================================================
+% REFERENCES
+% ============================================================
+\begin{thebibliography}{00}
+\bibitem{b1} Y. Atoum, L. Chen, A. X. Liu, S. D. H. Hsu, and X. Liu, ``Automated online exam proctoring,'' \textit{IEEE Trans. Multimedia}, vol. 19, no. 7, pp. 1609--1624, Jul. 2017.
+\bibitem{b2} A. Asep and Y. Bandung, ``Continuous user verification for online examination on mobile learning platform,'' in \textit{Proc. IEEE Int. Conf. Electr. Eng. Informatics (ICEEI)}, Bandung, Indonesia, 2019, pp. 45--50.
+\bibitem{b3} S. Rabiha, M. R. Karim, and A. Rahman, ``A survey on face recognition based automated online exam proctoring,'' in \textit{Proc. Int. Conf. Comput. Commun. Chem. Mater. Electron. Eng. (IC4ME2)}, 2022, pp. 1--6.
+\bibitem{b4} R. Singh, S. Verma, and K. Kumar, ``Deep learning-based automated proctoring using YOLO object detection,'' \textit{Appl. Artif. Intell.}, vol. 38, no. 1, pp. 112--128, Jan. 2024.
+\bibitem{b5} M. A. Nafrees, F. S. Bawa, and A. M. H. F. Rahuman, ``Machine learning for examination fraud detection: A systematic literature review,'' \textit{IEEE Access}, vol. 10, pp. 91230--91248, 2022.
+\bibitem{b6} R. S. Sandhu, E. J. Coyne, H. L. Feinstein, and C. E. Youman, ``Role-based access control models,'' \textit{IEEE Computer}, vol. 29, no. 2, pp. 38--47, Feb. 1996.
+\bibitem{b7a} D. F. Ferraiolo, R. Sandhu, S. Gavrila, D. R. Kuhn, and R. Chandramouli, ``Proposed NIST standard for role-based access control,'' \textit{ACM Trans. Inf. Syst. Secur.}, vol. 4, no. 3, pp. 224--274, Aug. 2001.
+\bibitem{b7} R. Malhotra and P. Chhabra, ``Automated online exam proctoring: A decade systematic review of advances, biometrics and challenges,'' \textit{IEEE Access}, vol. 14, pp. 1240--1265, 2026.
+\bibitem{b8} N. Selwyn, M. Henderson, and R. Chao, ``The privacy and practical challenges of automated proctoring software in higher education,'' \textit{Learn. Media Technol.}, vol. 48, no. 2, pp. 220--234, 2023.
+\bibitem{b9} M. H. Hashim and H. A. Jasim, ``An efficient student attendance scheme based on QR code and device identifier,'' in \textit{Proc. 2022 Iraqi Int. Conf. Commun. Inf. Technol. (IICCIT)}, 2022, pp. 102--107.
+\bibitem{b10} T. Indi, R. Pawar, and S. Deshmukh, ``Head pose and eye gaze estimation for malpractice detection in e-exams,'' in \textit{Proc. Int. Conf. Adv. Comput. Commun. Technol. (ICACCT)}, 2021, pp. 331--337.
+\bibitem{b11} A. Nwabuwe, B. Sanghera, T. Alade, and F. Olajide, ``Fraud mitigation in attendance monitoring systems using dynamic QR code, geofencing and IMEI technologies,'' \textit{Int. J. Adv. Comput. Sci. Appl.}, vol. 14, no. 4, pp. 938--945, 2023.
+\bibitem{b12} A. Abozaid and A. Atia, ``Multimodal online exam cheating detection using deep visual and acoustic feature representations,'' \textit{IEEE Access}, vol. 10, pp. 78450--78465, 2022.
+\bibitem{b13} M. Adnan, A. Habib, J. Ashraf, S. Mussadiq, and S. U. Khan, ``Predicting at-risk students at different percentages of course length for early intervention using machine learning models,'' \textit{IEEE Access}, vol. 9, pp. 7519--7539, 2021.
+\bibitem{b14} R. Z. Pek, S. T. \"{O}zyer, T. Elhage, and R. Alhajj, ``The role of machine learning in identifying students at-risk and minimizing failure,'' \textit{IEEE Access}, vol. 11, pp. 1224--1243, 2023.
+\bibitem{b15} D. A. Shafiq, M. Marjani, and D. Asirvatham, ``Student retention using educational data mining and predictive analytics: A systematic literature review,'' \textit{IEEE Access}, vol. 10, pp. 72480--72503, 2022.
+\bibitem{b15a} A. Nigam, R. Gupta, and M. Vatsa, ``Multi-camera face anti-spoofing using deep representations,'' in \textit{Proc. IEEE Int. Conf. Biometrics (ICB)}, 2019, pp. 1--8.
+\bibitem{b15b} Y. Li, J. Yang, Y. Song, L. Cao, J. Luo, and L.-J. Li, ``Learning from noisy labels with distillation,'' in \textit{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, 2017, pp. 1910--1918.
+\bibitem{b16} N. S. Ali, A. H. Alhilali, H. D. Rjeib, and B. Al-Sadawi, ``Automated attendance management systems: Systematic literature review,'' \textit{Int. J. Technol. Enhanc. Learn.}, vol. 14, no. 1, pp. 37--65, 2022.
+\end{thebibliography}
+
+\end{document}

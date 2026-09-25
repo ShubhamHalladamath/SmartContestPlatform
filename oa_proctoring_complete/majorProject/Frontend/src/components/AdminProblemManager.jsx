@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Link2, FileJson, Trash, ListPlus } from 'lucide-react';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 export default function AdminProblemManager() {
   const [problems, setProblems] = useState([]);
@@ -82,9 +83,9 @@ export default function AdminProblemManager() {
       setDifficulty('EASY');
       setActiveView('list');
       fetchInitialData();
-      alert('Problem created successfully!');
+      toast.success('Problem created successfully!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to create problem');
+      toast.error(err.response?.data?.message || 'Failed to create problem');
     }
   };
 
@@ -96,10 +97,10 @@ export default function AdminProblemManager() {
         displayOrder: Number(displayOrder),
         points: Number(points)
       });
-      alert('Problem mapped to contest successfully!');
+      toast.success('Problem mapped to contest successfully!');
       setActiveView('list');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to map problem');
+      toast.error(err.response?.data?.message || 'Failed to map problem');
     }
   };
 
@@ -108,21 +109,27 @@ export default function AdminProblemManager() {
     try {
       const parsedCases = JSON.parse(testCasesJson);
       await api.post(`/api/admin/problems/${tcProblemId}/test-cases/batch`, parsedCases);
-      alert('Test cases batch uploaded successfully!');
+      toast.success('Test cases batch uploaded successfully!');
       setActiveView('list');
     } catch (err) {
-      alert('Failed: Make sure JSON is correct and valid list of objects.');
+      toast.error('Failed: Make sure JSON is correct and valid list of objects.');
     }
   };
 
   const handleDeleteProblem = async (probId) => {
-    if (!window.confirm('Delete problem from repository?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Delete Problem',
+      message: 'Are you sure you want to delete this problem from the repository? All associated contest mappings and test cases will be removed.',
+      confirmText: 'Delete Problem',
+      isDestructive: true
+    });
+    if (!confirmed) return;
     try {
       await api.delete(`/api/admin/problems/${probId}`);
       fetchInitialData();
-      alert('Problem deleted.');
+      toast.success('Problem deleted.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete problem');
+      toast.error(err.response?.data?.message || 'Failed to delete problem');
     }
   };
 

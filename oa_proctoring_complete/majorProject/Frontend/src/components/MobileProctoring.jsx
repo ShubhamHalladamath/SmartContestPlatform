@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Camera, CheckCircle2, AlertTriangle, Play, RefreshCw, Loader2 } from 'lucide-react';
+import { Camera, CheckCircle2, AlertTriangle, Play, RefreshCw, Loader2, Smartphone, Shield, Video, Radio, Activity } from 'lucide-react';
+import { motion } from 'framer-motion';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 const CAPTURE_INTERVAL_MS = window.PROCTORING_CAPTURE_INTERVAL_MS || 5000;
 
@@ -94,8 +96,9 @@ export default function MobileProctoring() {
       setPaired(true);
       startCamera();
       startStatusPolling();
+      toast.success('Mobile camera linked successfully!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to pair device');
+      toast.error(err.response?.data?.message || 'Failed to pair device');
     } finally {
       setLoading(false);
     }
@@ -299,53 +302,71 @@ export default function MobileProctoring() {
   if (loading) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', color: 'var(--text-secondary)' }}>
-        <Loader2 className="spinner" size={48} style={{ animation: 'spin 1.5s linear infinite', marginBottom: '1rem' }} />
-        <p>Loading pairing workspace...</p>
+        <Loader2 className="spinner" size={44} style={{ animation: 'spin 1.5s linear infinite', marginBottom: '1rem', color: 'var(--color-primary)' }} />
+        <p style={{ fontWeight: 600, color: 'white' }}>Establishing Secure Companion Handshake...</p>
       </div>
     );
   }
 
   return (
-    <div style={{ padding: '2rem 1.5rem', maxWidth: '480px', margin: '0 auto' }}>
-      <div className="glass-card" style={{ padding: '2rem', textAlign: 'center' }}>
-        <Camera size={48} style={{ color: 'var(--color-primary)', marginBottom: '1.5rem' }} />
+    <motion.div 
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35 }}
+      style={{ padding: '1.5rem 1rem', maxWidth: '480px', margin: '0 auto' }}
+    >
+      <div className="glass-card" style={{ padding: '1.75rem', textAlign: 'center', borderRadius: '16px', position: 'relative', overflow: 'hidden' }}>
         
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem' }}>SmartContest Proctoring</h2>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-          Mobile Companion Camera
+        {/* Glow accent */}
+        <div style={{ position: 'absolute', top: '-60px', left: '50%', transform: 'translateX(-50%)', width: '180px', height: '180px', background: 'radial-gradient(circle, rgba(6, 182, 212, 0.2), transparent 70%)', pointerEvents: 'none' }} />
+
+        <div style={{ width: '56px', height: '56px', borderRadius: '14px', background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(99, 102, 241, 0.2))', border: '1px solid rgba(6, 182, 212, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+          <Smartphone size={28} style={{ color: 'var(--color-primary)' }} />
+        </div>
+        
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: '0.25rem', color: 'white', letterSpacing: '-0.01em' }}>
+          SmartContest Companion
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+          Dual-Camera Secondary FOV Streamer (90° Perpendicular / Side View)
         </p>
 
         {error && (
-          <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid var(--color-danger)', color: 'var(--color-danger)', borderRadius: 'var(--radius-sm)', padding: '0.75rem', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
-            <AlertTriangle size={16} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
-            {error}
+          <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--color-danger)', color: '#f87171', borderRadius: '8px', padding: '0.75rem', marginBottom: '1.25rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px', textAlign: 'left' }}>
+            <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+            <span>{error}</span>
           </div>
         )}
 
         {sessionInfo && (
-          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '1rem', marginBottom: '1.5rem', textAlign: 'left' }}>
-            <div style={{ marginBottom: '0.5rem', fontSize: '0.9rem' }}>
+          <div style={{ background: 'rgba(15, 23, 42, 0.8)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.25rem', textAlign: 'left' }}>
+            <div style={{ marginBottom: '0.35rem', fontSize: '0.85rem', display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Contest:</span> <strong style={{ color: 'white' }}>{sessionInfo.contestTitle}</strong>
             </div>
-            <div style={{ fontSize: '0.9rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Student:</span> <strong style={{ color: 'white' }}>{sessionInfo.studentUsername}</strong>
+            <div style={{ fontSize: '0.85rem', display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Candidate:</span> <strong style={{ color: '#06b6d4' }}>{sessionInfo.studentUsername}</strong>
             </div>
           </div>
         )}
 
         {!paired ? (
-          <button className="btn btn-primary" onClick={handleConfirmPairing} style={{ width: '100%', padding: '0.85rem' }}>
-            Pair Device & Check Camera
+          <button className="btn btn-primary" onClick={handleConfirmPairing} style={{ width: '100%', padding: '0.9rem', fontSize: '0.95rem', fontWeight: 700, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+            <Radio size={18} /> Pair Device &amp; Activate Companion
           </button>
         ) : (
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', color: 'var(--color-success)', fontWeight: 600, marginBottom: '1.5rem' }}>
-              <CheckCircle2 size={18} />
-              <span>Mobile Device Paired</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', fontWeight: 700, fontSize: '0.82rem', padding: '0.35rem 0.85rem', borderRadius: '20px', marginBottom: '1.25rem' }}>
+              <CheckCircle2 size={16} />
+              <span>Mobile Device Successfully Synchronized</span>
             </div>
 
-            {/* Video Preview */}
-            <div style={{ width: '100%', height: '220px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+            {/* Video Viewfinder with HUD Reticle */}
+            <div className="hud-reticle-box" style={{ width: '100%', height: '240px', background: '#000', borderRadius: '12px', overflow: 'hidden', position: 'relative', marginBottom: '1.25rem', border: '1px solid rgba(6, 182, 212, 0.35)' }}>
+              <div className="hud-corner-tl" />
+              <div className="hud-corner-tr" />
+              <div className="hud-corner-bl" />
+              <div className="hud-corner-br" />
+
               <video 
                 ref={videoRef} 
                 autoPlay 
@@ -355,31 +376,54 @@ export default function MobileProctoring() {
               />
               <canvas ref={canvasRef} style={{ display: 'none' }} />
               
-              <span style={{ position: 'absolute', bottom: '10px', left: '10px', background: 'rgba(0,0,0,0.6)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--color-success)' }}>
-                Camera: {cameraStatus}
-              </span>
+              {/* HUD Reticle Overlay Badges */}
+              <div style={{ position: 'absolute', top: '10px', left: '10px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)', padding: '0.25rem 0.6rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                <span className="status-dot-emerald" />
+                <span style={{ fontSize: '0.72rem', color: '#34d399', fontWeight: 700, letterSpacing: '0.04em' }}>LIVE 90° FOV</span>
+              </div>
+
+              <div style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.65)', padding: '0.25rem 0.6rem', borderRadius: '4px', fontSize: '0.72rem', color: '#06b6d4', fontWeight: 700, fontFamily: 'JetBrains Mono, monospace' }}>
+                5s INTERVAL
+              </div>
+
+              <div style={{ position: 'absolute', bottom: '10px', left: '10px', right: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.7)', padding: '0.35rem 0.65rem', borderRadius: '6px', fontSize: '0.75rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Status: <strong style={{ color: '#34d399' }}>{cameraStatus}</strong></span>
+                <span style={{ color: 'var(--text-secondary)' }}>Mode: <strong style={{ color: 'white' }}>Rear Environment</strong></span>
+              </div>
             </div>
 
-            <div style={{ background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-                Proctoring State: <strong style={{ color: proctoringState === 'ACTIVE' ? 'var(--color-success)' : 'var(--color-warning)' }}>{proctoringState}</strong>
+            {/* Telemetry and Guidance Card */}
+            <div style={{ background: 'rgba(15, 23, 42, 0.75)', padding: '1rem', borderRadius: '10px', border: '1px solid var(--border-color)', textAlign: 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.5rem' }}>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Active Proctoring State:</span>
+                <strong style={{ 
+                  color: proctoringState === 'ACTIVE' ? '#34d399' : proctoringState === 'ENDED' ? '#f87171' : '#fbbf24',
+                  fontSize: '0.85rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}>
+                  {proctoringState === 'ACTIVE' && <span className="status-dot-emerald" />}
+                  {proctoringState}
+                </strong>
               </div>
               
               {proctoringState === 'ACTIVE' ? (
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  Uploading: {uploadStats.success} successfully, {uploadStats.failed} retried
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  <span>Uploaded: <strong style={{ color: '#34d399' }}>{uploadStats.success} frames</strong></span>
+                  <span>Retried: <strong style={{ color: uploadStats.failed > 0 ? '#f87171' : 'var(--text-secondary)' }}>{uploadStats.failed}</strong></span>
                 </div>
               ) : proctoringState === 'ENDED' ? (
-                <div style={{ color: 'var(--color-danger)', fontWeight: 600 }}>Contest ended. Proctoring stopped.</div>
+                <div style={{ color: '#f87171', fontWeight: 600, fontSize: '0.85rem' }}>Contest session concluded. Proctoring telemetry disengaged.</div>
               ) : (
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                  Please look at your laptop monitor. Waiting for you to start the contest workspace...
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', lineHeight: 1.5 }}>
+                  📱 <strong>Placement Tip:</strong> Stand your phone 45° to the side or perpendicular to your laptop so both your keyboard, hands, and workstation are in frame. Waiting for you to begin contest workspace...
                 </div>
               )}
             </div>
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash, Globe, Ban, Edit3, Calendar } from 'lucide-react';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 export default function AdminContestManager() {
+  const navigate = useNavigate();
+  const { contestId } = useParams();
+
   const [contests, setContests] = useState([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -42,7 +47,7 @@ export default function AdminContestManager() {
       setProblemTestCases(tcMap);
     } catch (err) {
       console.error(err);
-      alert('Failed to fetch contest details and problems');
+      toast.error('Failed to fetch contest details and problems');
     } finally {
       setLoadingDetails(false);
     }
@@ -52,7 +57,10 @@ export default function AdminContestManager() {
     try {
       setLoading(true);
       const res = await api.get('/api/admin/contests');
-      setContests(res.data);
+      const sorted = Array.isArray(res.data)
+        ? [...res.data].sort((a, b) => (b.id || 0) - (a.id || 0) || new Date(b.startTime || 0) - new Date(a.startTime || 0))
+        : [];
+      setContests(sorted);
     } catch (err) {
       setError('Failed to fetch contests list.');
     } finally {
@@ -63,6 +71,17 @@ export default function AdminContestManager() {
   useEffect(() => {
     fetchContests();
   }, []);
+
+  useEffect(() => {
+    if (contestId && contests.length > 0) {
+      const match = contests.find(c => String(c.id) === String(contestId));
+      if (match) {
+        handleSelectContest(match);
+      }
+    } else if (!contestId) {
+      setSelectedContest(null);
+    }
+  }, [contestId, contests]);
 
   const handleCreateContest = async (e) => {
     e.preventDefault();
@@ -81,9 +100,9 @@ export default function AdminContestManager() {
       setDuration(120);
       setShowCreateForm(false);
       fetchContests();
-      alert('Contest created successfully in DRAFT state!');
+      toast.success('Contest created successfully in DRAFT state!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to create contest');
+      toast.error(err.response?.data?.message || 'Failed to create contest');
     }
   };
 
@@ -91,9 +110,9 @@ export default function AdminContestManager() {
     try {
       await api.post(`/api/admin/contests/${contestId}/publish`);
       fetchContests();
-      alert('Contest successfully published!');
+      toast.success('Contest successfully published!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to publish contest');
+      toast.error(err.response?.data?.message || 'Failed to publish contest');
     }
   };
 
@@ -101,20 +120,26 @@ export default function AdminContestManager() {
     try {
       await api.post(`/api/admin/contests/${contestId}/cancel`);
       fetchContests();
-      alert('Contest has been cancelled!');
+      toast.warning('Contest has been cancelled!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to cancel contest');
+      toast.error(err.response?.data?.message || 'Failed to cancel contest');
     }
   };
 
   const handleDelete = async (contestId) => {
-    if (!window.confirm('Are you sure you want to delete this contest permanently?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Delete Contest',
+      message: 'Are you sure you want to delete this contest permanently? All candidate rankings and problems mapping will be affected.',
+      confirmText: 'Delete Contest',
+      isDestructive: true
+    });
+    if (!confirmed) return;
     try {
       await api.delete(`/api/admin/contests/${contestId}`);
       fetchContests();
-      alert('Contest deleted successfully.');
+      toast.success('Contest deleted successfully.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete contest');
+      toast.error(err.response?.data?.message || 'Failed to delete contest');
     }
   };
 
@@ -139,7 +164,10 @@ export default function AdminContestManager() {
                 Status: <span className={`badge ${selectedContest.status === 'LIVE' ? 'badge-live' : selectedContest.status === 'UPCOMING' ? 'badge-upcoming' : 'badge-ended'}`}>{selectedContest.status}</span>
               </p>
             </div>
-            <button className="btn btn-secondary" onClick={() => setSelectedContest(null)}>
+            <button className="btn btn-secondary" onClick={() => {
+              setSelectedContest(null);
+              navigate('/admin/contests');
+            }}>
               Back to All Contests
             </button>
           </div>
@@ -340,7 +368,10 @@ export default function AdminContestManager() {
                     <tr key={c.id}>
                       <td style={{ fontWeight: 600 }}>
                         <button 
-                          onClick={() => handleSelectContest(c)}
+                          onClick={() => {
+                            handleSelectContest(c);
+                            navigate(`/admin/contests/${c.id}`);
+                          }}
                           style={{ background: 'transparent', border: 'none', color: 'var(--color-primary)', fontWeight: 600, padding: 0, textDecoration: 'underline', cursor: 'pointer', textAlign: 'left' }}
                         >
                           {c.title}

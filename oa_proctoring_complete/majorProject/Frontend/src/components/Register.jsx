@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { UserPlus, Mail, Lock, User } from 'lucide-react';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 export default function Register() {
   const [username, setUsername] = useState('');
@@ -19,11 +20,14 @@ export default function Register() {
     try {
       await api.post('/api/auth/register', { username, email, password });
       setSuccess(true);
+      toast.success('Account created successfully! Redirecting to login...');
       setTimeout(() => {
         navigate('/login');
-      }, 2000);
+      }, 1500);
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed. Try a different username/email.');
+      const msg = err.response?.data?.message || 'Registration failed. Try a different username/email.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

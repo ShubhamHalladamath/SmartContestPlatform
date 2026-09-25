@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartContest System Diagrams - Academic Report Ready</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #0d0e12;
+      --card-bg: #16181f;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border-color: #272a37;
+      --accent-color: #38bdf8;
+      --accent-hover: #0284c7;
+      --flow-border: rgba(255, 255, 255, 0.45);
+      
+      /* Flowchart Palette */
+      --box-white: #ffffff;
+      --box-white-text: #111827;
+      --box-kafka: #fde8cd;
+      --box-kafka-border: #f39c12;
+      --box-kafka-text: #78350f;
+      --box-ai: #eedcf7;
+      --box-ai-border: #9b59b6;
+      --box-ai-text: #4a154b;
+      --box-ollama: #d1f2d9;
+      --box-ollama-border: #27ae60;
+      --box-ollama-text: #145a32;
+      --box-mysql: #bfe8f7;
+      --box-mysql-border: #2980b9;
+      --box-mysql-text: #0b3c5d;
+      --arrow-color: #ffffff;
+
+      /* ER Diagram Palette */
+      --er-header-bg: #1e293b;
+      --er-header-text: #38bdf8;
+      --er-card-bg: #0f172a;
+      --er-card-border: #334155;
+      --er-row-even: #131d31;
+      --er-text: #e2e8f0;
+      --er-type: #94a3b8;
+      --pk-color: #f59e0b;
+      --fk-color: #a855f7;
+      --er-line: #64748b;
+    }
+
+    body.light-theme {
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border-color: #cbd5e1;
+      --accent-color: #0284c7;
+      --accent-hover: #0369a1;
+      --flow-border: #475569;
+
+      /* Flowchart Light */
+      --box-white: #ffffff;
+      --box-white-text: #0f172a;
+      --box-kafka: #fef3c7;
+      --box-kafka-border: #d97706;
+      --box-kafka-text: #78350f;
+      --box-ai: #f3e8ff;
+      --box-ai-border: #9333ea;
+      --box-ai-text: #581c87;
+      --box-ollama: #dcfce7;
+      --box-ollama-border: #16a34a;
+      --box-ollama-text: #14532d;
+      --box-mysql: #e0f2fe;
+      --box-mysql-border: #0284c7;
+      --box-mysql-text: #075985;
+      --arrow-color: #1e293b;
+
+      /* ER Light */
+      --er-header-bg: #e2e8f0;
+      --er-header-text: #0369a1;
+      --er-card-bg: #ffffff;
+      --er-card-border: #94a3b8;
+      --er-row-even: #f8fafc;
+      --er-text: #1e293b;
+      --er-type: #64748b;
+      --pk-color: #d97706;
+      --fk-color: #7e22ce;
+      --er-line: #475569;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      font-family: 'Inter', system-ui, sans-serif;
+      line-height: 1.5;
+      padding: 0 0 60px 0;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; padding: 0 20px; }
+
+    /* Sticky Header & Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(13, 14, 18, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 14px 24px;
+      margin-bottom: 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    body.light-theme header {
+      background: rgba(248, 250, 252, 0.94);
+    }
+
+    .header-left h1 {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .header-left p {
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+
+    /* Jump Nav */
+    .quick-nav {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .nav-link {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      text-decoration: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    body.light-theme .nav-link {
+      background: #ffffff;
+    }
+    .nav-link:hover {
+      border-color: var(--accent-color);
+      color: var(--accent-color);
+      transform: translateY(-1px);
+    }
+    .nav-link.active {
+      background: var(--accent-color);
+      color: #ffffff !important;
+      border-color: var(--accent-color);
+    }
+
+    .top-actions { display: flex; gap: 10px; align-items: center; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .btn:hover {
+      border-color: var(--accent-color);
+      color: var(--accent-color);
+      transform: translateY(-1px);
+    }
+    .btn.primary {
+      background: var(--accent-color);
+      color: #ffffff;
+      border-color: var(--accent-color);
+    }
+    .btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    /* Section Card */
+    .section-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 24px;
+      margin-bottom: 40px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+    }
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .section-title {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .section-title .badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent-color);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .section-desc { font-size: 0.88rem; color: var(--text-muted); margin-top: 4px; }
+    .section-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Diagrams Canvas Containers */
+    .diagram-viewport {
+      width: 100%;
+      overflow-x: auto;
+      background: var(--bg-color);
+      border-radius: 10px;
+      padding: 24px 12px;
+      display: flex;
+      justify-content: center;
+      border: 1px solid rgba(255,255,255,0.04);
+    }
+    svg.canvas { font-family: 'Inter', system-ui, sans-serif; user-select: none; }
+
+    .mermaid-box {
+      width: 100%;
+      overflow-x: auto;
+      background: var(--bg-color);
+      border-radius: 10px;
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Subsections */
+    .sub-card {
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px dashed var(--border-color);
+    }
+    .sub-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--text-main);
+    }
+
+    @media print {
+      body { background: #ffffff !important; color: #000000 !important; }
+      header, .top-actions, .section-actions { display: none !important; }
+      .section-card { border: none; box-shadow: none; page-break-after: always; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Top Header & Direct Section Jump Bar -->
+  <header>
+    <div class="header-left">
+      <h1>SmartContest System Diagrams</h1>
+      <p>Report & thesis visualization suite (4 Workflows, ER Diagram, and 4 Sequence Diagrams).</p>
+    </div>
+
+    <!-- Direct Clickable Links to Any Section (NO HIDDEN TABS!) -->
+    <nav class="quick-nav">
+      <a href="#workflows-section" class="nav-link">1. 4 Workflows Diagram</a>
+      <a href="#er-section" class="nav-link">2. Database ER Diagram</a>
+      <a href="#sequence-section" class="nav-link">3. UML Sequence Diagrams</a>
+    </nav>
+
+    <div class="top-actions">
+      <button class="btn" onclick="toggleTheme()">
+        <span id="themeIcon">☀️</span> <span id="themeText">Academic Print Mode (Light)</span>
+      </button>
+      <button class="btn primary" onclick="window.print()">
+        🖨️ Print / PDF
+      </button>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- ================================================================= -->
+    <!-- SECTION 1: 4 WORKFLOWS ARCHITECTURE DIAGRAM (EXACT REFERENCE MATCH) -->
+    <!-- ================================================================= -->
+    <section id="workflows-section" class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">
+            1. Four System Workflows Architecture
+            <span class="badge">Reference Match</span>
+          </div>
+          <div class="section-desc">
+            Horizontal pipeline view of Flow 4 (Browser Events), Flow 3 (Code Judging), Flow 2 (Audio LLM), and Flow 1 (Vision AI).
+          </div>
+        </div>
+        <div class="section-actions">
+          <button class="btn" onclick="downloadSVG('workflowSvg', 'SmartContest_4_Workflows.svg')">⬇️ Download SVG</button>
+          <button class="btn primary" onclick="downloadPNG('workflowSvg', 'SmartContest_4_Workflows.png')">📷 Download High-Res PNG (300 DPI)</button>
+        </div>
+      </div>
+
+      <div class="diagram-viewport">
+        <svg id="workflowSvg" class="canvas" width="1260" height="970" viewBox="0 0 1260 970" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--arrow-color)" />
+            </marker>
+            <filter id="shd" x="-4%" y="-4%" width="108%" height="110%">
+              <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.2"/>
+            </filter>
+          </defs>
+
+          <!-- FLOW 4: BROWSER INTEGRITY EVENTS -->
+          <g id="f4">
+            <rect x="240" y="20" width="780" height="150" rx="10" fill="none" stroke="var(--flow-border)" stroke-width="1.8" />
+            <text x="630" y="44" fill="var(--text-main)" font-size="14" font-weight="600" text-anchor="middle">Flow 4: Browser Integrity Events</text>
+
+            <rect x="260" y="65" width="145" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="332" y="98" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Candidate Browser</text>
+            <text x="332" y="116" fill="var(--box-white-text)" font-size="11" text-anchor="middle">JS Intercepts Events</text>
+
+            <line x1="405" y1="102" x2="445" y2="102" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="450" y="65" width="145" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="522" y="94" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Spring Boot</text>
+            <text x="522" y="110" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Receive Integrity</text>
+            <text x="522" y="126" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Payload</text>
+
+            <line x1="595" y1="102" x2="635" y2="102" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="640" y="58" width="160" height="90" rx="6" fill="var(--box-mysql)" stroke="var(--box-mysql-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="720" y="96" fill="var(--box-mysql-text)" font-size="12" font-weight="700" text-anchor="middle">MySQL Database</text>
+            <text x="720" y="114" fill="var(--box-mysql-text)" font-size="10.5" font-weight="600" text-anchor="middle">Insert Event & Factor Risk</text>
+
+            <line x1="800" y1="102" x2="845" y2="102" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="850" y="65" width="150" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="925" y="98" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Admin Dashboard</text>
+            <text x="925" y="116" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Timeline Violations</text>
+          </g>
+
+          <!-- FLOW 3: CODE SUBMISSION & JUDGING -->
+          <g id="f3">
+            <rect x="40" y="195" width="1180" height="155" rx="10" fill="none" stroke="var(--flow-border)" stroke-width="1.8" />
+            <text x="630" y="219" fill="var(--text-main)" font-size="14" font-weight="600" text-anchor="middle">Flow 3: Code Submission & Judging</text>
+
+            <rect x="60" y="245" width="135" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="127" y="279" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Candidate UI</text>
+            <text x="127" y="297" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Submit Monaco Code</text>
+
+            <line x1="195" y1="282" x2="228" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="233" y="245" width="145" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="305" y="279" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Spring Boot</text>
+            <text x="305" y="297" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Set QUEUED & Enqueue</text>
+
+            <line x1="378" y1="282" x2="411" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="416" y="245" width="148" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="490" y="277" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Worker Threads</text>
+            <text x="490" y="295" fill="var(--box-white-text)" font-size="10.5" text-anchor="middle">Pull Job & Set JUDGING</text>
+
+            <line x1="564" y1="282" x2="597" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="602" y="245" width="138" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="671" y="279" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Worker Threads</text>
+            <text x="671" y="297" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Load Test Cases</text>
+
+            <line x1="740" y1="282" x2="773" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="778" y="245" width="148" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="852" y="279" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Judge0 API</text>
+            <text x="852" y="297" fill="var(--box-white-text)" font-size="10.5" text-anchor="middle">Compile & Run Execution</text>
+
+            <line x1="926" y1="282" x2="959" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="964" y="242" width="135" height="80" rx="6" fill="var(--box-mysql)" stroke="var(--box-mysql-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="1031" y="279" fill="var(--box-mysql-text)" font-size="11.5" font-weight="700" text-anchor="middle">MySQL Database</text>
+            <text x="1031" y="296" fill="var(--box-mysql-text)" font-size="10" font-weight="600" text-anchor="middle">Record Test Results</text>
+
+            <line x1="1099" y1="282" x2="1132" y2="282" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="1137" y="245" width="70" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="1172" y="279" fill="var(--box-white-text)" font-size="11.5" font-weight="600" text-anchor="middle">Candidate UI</text>
+            <text x="1172" y="297" fill="var(--box-white-text)" font-size="10" text-anchor="middle">Display Pass/Fail</text>
+          </g>
+
+          <!-- FLOW 2: AUDIO & VOICE CHEATING DETECTION -->
+          <g id="f2">
+            <rect x="40" y="385" width="1180" height="170" rx="10" fill="none" stroke="var(--flow-border)" stroke-width="1.8" />
+            <text x="630" y="410" fill="var(--text-main)" font-size="14" font-weight="600" text-anchor="middle">Flow 2: Audio & Voice Cheating Detection</text>
+
+            <rect x="60" y="440" width="145" height="80" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="132" y="473" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Candidate Browser</text>
+            <text x="132" y="491" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Web Speech API</text>
+            <text x="132" y="507" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Transcription</text>
+
+            <line x1="205" y1="480" x2="245" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="250" y="443" width="140" height="74" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="320" y="477" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Spring Boot</text>
+            <text x="320" y="495" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Ingest Transcript</text>
+
+            <line x1="390" y1="480" x2="435" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <polygon points="500,430 565,480 500,530 435,480" fill="var(--box-kafka)" stroke="var(--box-kafka-border)" stroke-width="2.2" filter="url(#shd)"/>
+            <text x="500" y="470" fill="var(--box-kafka-text)" font-size="11.5" font-weight="700" text-anchor="middle">Apache</text>
+            <text x="500" y="485" fill="var(--box-kafka-text)" font-size="11" font-weight="700" text-anchor="middle">Kafka</text>
+            <text x="500" y="499" fill="var(--box-kafka-text)" font-size="10.5" text-anchor="middle">proctor-audio</text>
+
+            <line x1="565" y1="480" x2="605" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="610" y="440" width="150" height="80" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="685" y="473" fill="var(--box-ai-text)" font-size="12" font-weight="700" text-anchor="middle">Python AI Engine</text>
+            <text x="685" y="491" fill="var(--box-ai-text)" font-size="11" text-anchor="middle">Construct Structured</text>
+            <text x="685" y="507" fill="var(--box-ai-text)" font-size="11" text-anchor="middle">Prompt</text>
+
+            <line x1="760" y1="480" x2="795" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="800" y="440" width="150" height="80" rx="6" fill="var(--box-ollama)" stroke="var(--box-ollama-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="875" y="473" fill="var(--box-ollama-text)" font-size="12" font-weight="700" text-anchor="middle">Ollama Server</text>
+            <text x="875" y="491" fill="var(--box-ollama-text)" font-size="11" font-weight="600" text-anchor="middle">llama3.2:1b Analyze</text>
+            <text x="875" y="507" fill="var(--box-ollama-text)" font-size="11" text-anchor="middle">Intent</text>
+
+            <line x1="950" y1="480" x2="985" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="990" y="440" width="125" height="80" rx="6" fill="var(--box-mysql)" stroke="var(--box-mysql-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="1052" y="477" fill="var(--box-mysql-text)" font-size="11.5" font-weight="700" text-anchor="middle">MySQL Database</text>
+            <text x="1052" y="495" fill="var(--box-mysql-text)" font-size="10" font-weight="600" text-anchor="middle">Insert Voice Violation</text>
+
+            <line x1="1115" y1="480" x2="1150" y2="480" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="1155" y="440" width="65" height="80" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="1187" y="475" fill="var(--box-white-text)" font-size="10.5" font-weight="600" text-anchor="middle">Admin</text>
+            <text x="1187" y="491" fill="var(--box-white-text)" font-size="10.5" font-weight="600" text-anchor="middle">Dashboard</text>
+            <text x="1187" y="507" fill="var(--box-white-text)" font-size="9" text-anchor="middle">Show Warning</text>
+          </g>
+
+          <!-- FLOW 1: CAMERA IMAGES (WEBCAM & MOBILE) -->
+          <g id="f1">
+            <rect x="10" y="595" width="1240" height="360" rx="10" fill="none" stroke="var(--flow-border)" stroke-width="1.8" />
+            <text x="630" y="621" fill="var(--text-main)" font-size="14" font-weight="600" text-anchor="middle">Flow 1: Camera Images (Webcam & Mobile)</text>
+
+            <rect x="25" y="730" width="138" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="94" y="765" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Candidate Device</text>
+            <text x="94" y="783" fill="var(--box-white-text)" font-size="11" text-anchor="middle">Capture Base64 JPEG</text>
+
+            <line x1="163" y1="767" x2="195" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="200" y="730" width="150" height="75" rx="6" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="275" y="760" fill="var(--box-white-text)" font-size="12" font-weight="600" text-anchor="middle">Spring Boot</text>
+            <text x="275" y="777" fill="var(--box-white-text)" font-size="10.5" text-anchor="middle">Save Disk & Insert DB</text>
+            <text x="275" y="793" fill="var(--box-white-text)" font-size="11" font-weight="700" text-anchor="middle">PENDING</text>
+
+            <line x1="350" y1="767" x2="390" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <polygon points="455,715 525,767 455,819 385,767" fill="var(--box-kafka)" stroke="var(--box-kafka-border)" stroke-width="2.2" filter="url(#shd)"/>
+            <text x="455" y="757" fill="var(--box-kafka-text)" font-size="11.5" font-weight="700" text-anchor="middle">Apache</text>
+            <text x="455" y="772" fill="var(--box-kafka-text)" font-size="11" font-weight="700" text-anchor="middle">Kafka</text>
+            <text x="455" y="786" fill="var(--box-kafka-text)" font-size="10.5" text-anchor="middle">proctor-frames</text>
+
+            <line x1="525" y1="767" x2="565" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <rect x="570" y="730" width="145" height="75" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="642" y="763" fill="var(--box-ai-text)" font-size="12" font-weight="700" text-anchor="middle">Python AI Engine</text>
+            <text x="642" y="781" fill="var(--box-ai-text)" font-size="11" text-anchor="middle">Retrieve & Decode</text>
+
+            <!-- 3 Branch lines -->
+            <path d="M 715 745 C 738 715, 750 670, 775 670" fill="none" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+            <line x1="715" y1="767" x2="775" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+            <path d="M 715 790 C 738 820, 750 865, 775 865" fill="none" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <!-- YOLO -->
+            <rect x="780" y="640" width="135" height="60" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="847" y="667" fill="var(--box-ai-text)" font-size="12" font-weight="700" text-anchor="middle">YOLOv8n</text>
+            <text x="847" y="683" fill="var(--box-ai-text)" font-size="10.5" text-anchor="middle">Object Detection</text>
+
+            <!-- InsightFace -->
+            <rect x="780" y="737" width="135" height="60" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="847" y="764" fill="var(--box-ai-text)" font-size="12" font-weight="700" text-anchor="middle">InsightFace</text>
+            <text x="847" y="780" fill="var(--box-ai-text)" font-size="10.5" text-anchor="middle">Face Auth</text>
+
+            <!-- MediaPipe -->
+            <rect x="780" y="835" width="135" height="60" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="847" y="862" fill="var(--box-ai-text)" font-size="12" font-weight="700" text-anchor="middle">MediaPipe</text>
+            <text x="847" y="878" fill="var(--box-ai-text)" font-size="10.5" text-anchor="middle">Pose/Mesh</text>
+
+            <!-- Converging lines -->
+            <path d="M 915 670 C 940 670, 950 730, 975 750" fill="none" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+            <line x1="915" y1="767" x2="975" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+            <path d="M 915 865 C 940 865, 950 805, 975 785" fill="none" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <!-- Risk calculation -->
+            <rect x="980" y="725" width="140" height="85" rx="6" fill="var(--box-ai)" stroke="var(--box-ai-border)" stroke-width="2" filter="url(#shd)"/>
+            <text x="1050" y="760" fill="var(--box-ai-text)" font-size="11.5" font-weight="700" text-anchor="middle">Python AI Engine</text>
+            <text x="1050" y="778" fill="var(--box-ai-text)" font-size="10.5" text-anchor="middle">Calculate Risk &</text>
+            <text x="1050" y="794" fill="var(--box-ai-text)" font-size="10.5" text-anchor="middle">Violations</text>
+
+            <line x1="1120" y1="767" x2="1150" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <!-- MySQL update -->
+            <rect x="1155" y="733" width="45" height="68" rx="5" fill="var(--box-mysql)" stroke="var(--box-mysql-border)" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="1177" y="758" fill="var(--box-mysql-text)" font-size="8.5" font-weight="700" text-anchor="middle">MySQL</text>
+            <text x="1177" y="771" fill="var(--box-mysql-text)" font-size="8" text-anchor="middle">Update</text>
+            <text x="1177" y="783" fill="var(--box-mysql-text)" font-size="8" text-anchor="middle">Risk</text>
+
+            <line x1="1200" y1="767" x2="1218" y2="767" stroke="var(--arrow-color)" stroke-width="1.8" marker-end="url(#arr)" />
+
+            <!-- Admin -->
+            <rect x="1220" y="733" width="25" height="68" rx="4" fill="var(--box-white)" stroke="#374151" stroke-width="1.8" filter="url(#shd)"/>
+            <text x="1232" y="762" fill="var(--box-white-text)" font-size="7.5" font-weight="600" text-anchor="middle">Admin</text>
+            <text x="1232" y="776" fill="var(--box-white-text)" font-size="7.5" text-anchor="middle">Alerts</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+
+    <!-- ================================================================= -->
+    <!-- SECTION 2: DATABASE ENTITY-RELATIONSHIP (ER) DIAGRAM -->
+    <!-- ================================================================= -->
+    <section id="er-section" class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">
+            2. Database Entity-Relationship (ER) Diagram
+            <span class="badge">Schema & Cardinalities</span>
+          </div>
+          <div class="section-desc">
+            Complete database relational model mapping Users, Contests, Submissions, Judge0 Results, and Proctoring Pipelines.
+          </div>
+        </div>
+        <div class="section-actions">
+          <button class="btn" onclick="downloadSVG('erSvg', 'SmartContest_ER_Diagram.svg')">⬇️ Download SVG</button>
+          <button class="btn primary" onclick="downloadPNG('erSvg', 'SmartContest_ER_Diagram.png')">📷 Download High-Res PNG (300 DPI)</button>
+        </div>
+      </div>
+
+      <!-- Vector SVG ER Diagram - Always rendered and crystal clear! -->
+      <div class="diagram-viewport">
+        <svg id="erSvg" class="canvas" width="1280" height="920" viewBox="0 0 1280 920" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="er-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--er-line)" />
+            </marker>
+          </defs>
+
+          <!-- ================= ROW 1: USERS, CONTESTS, PARTICIPANTS, CONTEST_PROBLEMS ================= -->
+          
+          <!-- TABLE: USERS -->
+          <g transform="translate(40, 40)">
+            <rect width="250" height="200" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">USERS</text>
+            
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+            
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">UK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">username</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">UK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">email</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">password</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">role</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="192" fill="var(--er-text)" font-size="11.5">enabled</text>
+            <text x="234" y="192" fill="var(--er-type)" font-size="11" text-anchor="end">boolean</text>
+          </g>
+
+          <!-- TABLE: CONTESTS -->
+          <g transform="translate(350, 40)">
+            <rect width="260" height="200" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">CONTESTS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">title</text>
+            <text x="244" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">start_time</text>
+            <text x="244" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">end_time</text>
+            <text x="244" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">status</text>
+            <text x="244" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="16" y="192" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="192" fill="var(--er-text)" font-size="11.5">created_by</text>
+            <text x="244" y="192" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+          </g>
+
+          <!-- TABLE: CONTEST_PARTICIPANTS -->
+          <g transform="translate(670, 40)">
+            <rect width="260" height="200" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">CONTEST_PARTICIPANTS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">contest_id</text>
+            <text x="244" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">user_id</text>
+            <text x="244" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">enrolled_at</text>
+            <text x="244" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">started_at</text>
+            <text x="244" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+
+            <text x="44" y="192" fill="var(--er-text)" font-size="11.5">status</text>
+            <text x="244" y="192" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+          </g>
+
+          <!-- TABLE: CONTEST_PROBLEMS -->
+          <g transform="translate(990, 40)">
+            <rect width="250" height="200" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">CONTEST_PROBLEMS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">contest_id</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">problem_id</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">display_order</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">int</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">points</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">int</text>
+          </g>
+
+
+          <!-- ================= ROW 2: PROBLEMS, TEST_CASES, SUBMISSIONS, SUBMISSION_TEST_RESULTS ================= -->
+          
+          <!-- TABLE: PROBLEMS -->
+          <g transform="translate(40, 330)">
+            <rect width="250" height="210" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">PROBLEMS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">title</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">difficulty</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">input_format</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">output_format</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+
+            <text x="16" y="198" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">created_by</text>
+            <text x="234" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+          </g>
+
+          <!-- TABLE: TEST_CASES -->
+          <g transform="translate(350, 330)">
+            <rect width="260" height="210" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">TEST_CASES</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="90" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="90" fill="var(--er-text)" font-size="11.5">problem_id</text>
+            <text x="244" y="90" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="125" fill="var(--er-text)" font-size="11.5">input</text>
+            <text x="244" y="125" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+
+            <text x="44" y="160" fill="var(--er-text)" font-size="11.5">expected_output</text>
+            <text x="244" y="160" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+          </g>
+
+          <!-- TABLE: SUBMISSIONS -->
+          <g transform="translate(670, 330)">
+            <rect width="260" height="210" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">SUBMISSIONS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">problem_id</text>
+            <text x="244" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">user_id</text>
+            <text x="244" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="142" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">contest_id</text>
+            <text x="244" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">status</text>
+            <text x="244" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">passed / total / score</text>
+            <text x="244" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">int</text>
+          </g>
+
+          <!-- TABLE: SUBMISSION_TEST_RESULTS -->
+          <g transform="translate(990, 330)">
+            <rect width="250" height="210" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">SUBMISSION_TEST_RESULTS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">submission_id</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">test_case_id</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">status</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">time / memory</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">double</text>
+
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">stdout / stderr</text>
+            <text x="234" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+          </g>
+
+
+          <!-- ================= ROW 3: PROCTORING_SESSIONS, IMAGES, ANALYSES, EVENTS ================= -->
+
+          <!-- TABLE: PROCTORING_SESSIONS -->
+          <g transform="translate(40, 620)">
+            <rect width="250" height="230" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">PROCTORING_SESSIONS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">contest_id</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">student_id</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="142" fill="var(--fk-color)" font-size="11" font-weight="700">UK</text>
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">pairing_token</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">status</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">photo_count</text>
+            <text x="234" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">int</text>
+
+            <text x="44" y="220" fill="var(--er-text)" font-size="11.5">started_at / ended_at</text>
+            <text x="234" y="220" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+          </g>
+
+          <!-- TABLE: PROCTORING_IMAGES -->
+          <g transform="translate(350, 620)">
+            <rect width="260" height="230" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">PROCTORING_IMAGES</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">session_id</text>
+            <text x="244" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">device_type</text>
+            <text x="244" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">sequence_number</text>
+            <text x="244" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">int</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">image_path</text>
+            <text x="244" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">upload_status</text>
+            <text x="244" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="220" fill="var(--er-text)" font-size="11.5">captured_at</text>
+            <text x="244" y="220" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+          </g>
+
+          <!-- TABLE: PROCTORING_ANALYSES -->
+          <g transform="translate(670, 620)">
+            <rect width="260" height="230" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 252 0 Q 260 0 260 8 L 260 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="130" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">PROCTORING_ANALYSES</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="244" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">image_id</text>
+            <text x="244" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">session_id</text>
+            <text x="244" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">face / multiple / phone</text>
+            <text x="244" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">boolean</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">risk_score / suspicion</text>
+            <text x="244" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">double</text>
+
+            <text x="44" y="198" fill="var(--er-text)" font-size="11.5">has_violation</text>
+            <text x="244" y="198" fill="var(--er-type)" font-size="11" text-anchor="end">boolean</text>
+
+            <text x="44" y="220" fill="var(--er-text)" font-size="11.5">analysis_status</text>
+            <text x="244" y="220" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+          </g>
+
+          <!-- TABLE: PROCTORING_EVENTS -->
+          <g transform="translate(990, 620)">
+            <rect width="250" height="230" rx="8" fill="var(--er-card-bg)" stroke="var(--er-card-border)" stroke-width="1.8" />
+            <path d="M 0 8 Q 0 0 8 0 L 242 0 Q 250 0 250 8 L 250 36 L 0 36 Z" fill="var(--er-header-bg)" />
+            <text x="125" y="24" fill="var(--er-header-text)" font-size="13" font-weight="700" text-anchor="middle">PROCTORING_EVENTS</text>
+
+            <text x="16" y="58" fill="var(--pk-color)" font-size="11" font-weight="700">PK</text>
+            <text x="44" y="58" fill="var(--er-text)" font-size="11.5" font-weight="600">id</text>
+            <text x="234" y="58" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="86" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="86" fill="var(--er-text)" font-size="11.5">session_id</text>
+            <text x="234" y="86" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="16" y="114" fill="var(--fk-color)" font-size="11" font-weight="700">FK</text>
+            <text x="44" y="114" fill="var(--er-text)" font-size="11.5">student_id</text>
+            <text x="234" y="114" fill="var(--er-type)" font-size="11" text-anchor="end">bigint</text>
+
+            <text x="44" y="142" fill="var(--er-text)" font-size="11.5">event_type</text>
+            <text x="234" y="142" fill="var(--er-type)" font-size="11" text-anchor="end">varchar</text>
+
+            <text x="44" y="170" fill="var(--er-text)" font-size="11.5">event_time</text>
+            <text x="234" y="170" fill="var(--er-type)" font-size="11" text-anchor="end">datetime</text>
+
+            <text x="44" y="202" fill="var(--er-text)" font-size="11.5">metadata</text>
+            <text x="234" y="202" fill="var(--er-type)" font-size="11" text-anchor="end">text</text>
+          </g>
+
+          <!-- ================= RELATION CONNECTING LINES ================= -->
+          <!-- USERS to CONTEST_PARTICIPANTS -->
+          <path d="M 290 140 L 670 140" fill="none" stroke="var(--er-line)" stroke-width="1.6" stroke-dasharray="4,4" />
+          <!-- CONTESTS to CONTEST_PARTICIPANTS -->
+          <line x1="610" y1="120" x2="670" y2="120" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- CONTESTS to CONTEST_PROBLEMS -->
+          <path d="M 610 80 Q 800 20 990 80" fill="none" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- PROBLEMS to CONTEST_PROBLEMS -->
+          <path d="M 290 400 Q 640 280 990 140" fill="none" stroke="var(--er-line)" stroke-width="1.8" stroke-dasharray="4,4" />
+          <!-- PROBLEMS to TEST_CASES -->
+          <line x1="290" y1="420" x2="350" y2="420" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- SUBMISSIONS to SUBMISSION_TEST_RESULTS -->
+          <line x1="930" y1="420" x2="990" y2="420" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- TEST_CASES to SUBMISSION_TEST_RESULTS -->
+          <path d="M 610 420 L 670 420" fill="none" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- PROCTORING_SESSIONS to PROCTORING_IMAGES -->
+          <line x1="290" y1="720" x2="350" y2="720" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- PROCTORING_IMAGES to PROCTORING_ANALYSES -->
+          <line x1="610" y1="720" x2="670" y2="720" stroke="var(--er-line)" stroke-width="1.8" />
+          <!-- PROCTORING_SESSIONS to PROCTORING_EVENTS -->
+          <path d="M 290 780 Q 640 900 990 780" fill="none" stroke="var(--er-line)" stroke-width="1.8" />
+        </svg>
+      </div>
+    </section>
+
+
+    <!-- ================================================================= -->
+    <!-- SECTION 3: 4 UML SEQUENCE DIAGRAMS -->
+    <!-- ================================================================= -->
+    <section id="sequence-section" class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">
+            3. Formal UML Sequence Diagrams (4 Workflows)
+            <span class="badge">UML 2.5 Standard</span>
+          </div>
+          <div class="section-desc">
+            Exact time-ordered interaction lifelines, asynchronous messaging, and return messages for all 4 pipelines.
+          </div>
+        </div>
+      </div>
+
+      <!-- SEQ 1 -->
+      <div class="sub-card">
+        <div class="sub-title">Flow 1: Camera Images (Webcam & Mobile) & AI Vision Pipeline</div>
+        <div class="mermaid-box">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Candidate as Candidate Device (Webcam/Mobile)
+    participant SB as Spring Boot Backend
+    participant Storage as Shared Disk (/app/storage)
+    participant DB as MySQL Database
+    participant Kafka as Apache Kafka (proctor-frames)
+    participant PyAI as Python AI Engine
+    actor Admin as Admin Dashboard
+
+    Candidate->>SB: POST /api/proctoring/photo (Base64 JPEG)
+    SB->>Storage: Write raw image file: {contestId}/{studentId}/{device}_{seq}.jpg
+    SB->>DB: INSERT INTO proctoring_images (status="SUCCESS")
+    SB->>DB: INSERT INTO proctoring_analyses (status="PENDING")
+    SB->>Kafka: Publish frame payload to topic "proctor-frames"
+    SB-->>Candidate: HTTP 200 OK
+
+    Kafka->>PyAI: Consume message from "proctor-frames"
+    PyAI->>PyAI: Decode Base64 to OpenCV BGR numpy array
+    par Parallel CPU Computer Vision Inferences
+        PyAI->>PyAI: YOLOv8n: Detect Phones, Extra Laptops, Books
+    and
+        PyAI->>PyAI: InsightFace: Extract 512-d Embedding & Cosine Match
+    and
+        PyAI->>PyAI: MediaPipe: Count Faces, Eye Blinks, Head Pose Yaw/Pitch
+    end
+    PyAI->>PyAI: Sum penalties into composite risk_score & violations list
+    PyAI->>DB: UPDATE proctoring_analyses SET risk_score=?, status="COMPLETED"
+    opt Cheating Anomaly Flagged
+        PyAI->>DB: INSERT INTO proctoring_events (event_type="AI_VIOLATION_FLAGGED")
+    end
+    Admin->>SB: GET /api/proctoring/admin/session/{sessionId}
+    SB->>DB: SELECT analyses, events & images
+    DB-->>SB: Return telemetry
+    SB-->>Admin: Display updated risk score, flagged photos & timeline alerts
+</pre>
+        </div>
+      </div>
+
+      <!-- SEQ 2 -->
+      <div class="sub-card">
+        <div class="sub-title">Flow 2: Audio & Voice Cheating Detection Pipeline</div>
+        <div class="mermaid-box">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Mic as Candidate Mic (Web Speech API)
+    participant SB as Spring Boot Backend
+    participant Kafka as Apache Kafka (proctor-audio)
+    participant PyAI as Python AI Engine
+    participant DB as MySQL Database
+    participant Ollama as Local Ollama LLM (llama3.2:1b)
+    actor Admin as Admin Dashboard
+
+    Mic->>SB: POST /api/proctoring/audio {sessionId, transcript}
+    SB->>Kafka: Publish to topic "proctor-audio"
+    SB-->>Mic: HTTP 200 OK
+
+    Kafka->>PyAI: Consume audio event
+    PyAI->>DB: Query get_contest_problems_summary(contestId)
+    DB-->>PyAI: Contest problem statements & titles
+    PyAI->>PyAI: Construct structured prompt (spoken transcript + problem context)
+    PyAI->>Ollama: POST /api/generate (evaluate DSA intent & cheating)
+    Ollama-->>PyAI: JSON: {is_cheating, intent, reason, flagged_quote}
+    alt is_cheating == true
+        PyAI->>DB: INSERT INTO proctoring_events (event_type="VOICE_DSA_CHEATING")
+        Note over DB: Adds +50 penalty weight to session risk score
+    end
+    Admin->>SB: Poll proctoring events
+    SB->>DB: Fetch latest events
+    DB-->>SB: Return events
+    SB-->>Admin: Show red audio alert quoting exact flagged transcript
+</pre>
+        </div>
+      </div>
+
+      <!-- SEQ 3 -->
+      <div class="sub-card">
+        <div class="sub-title">Flow 3: Code Submission & Judging Pipeline</div>
+        <div class="mermaid-box">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Candidate as Candidate UI (Monaco Editor)
+    participant SB as Spring Boot Backend
+    participant Queue as SubmissionQueue (cap=1000)
+    participant Worker as Worker Thread (1 of 4)
+    participant DB as MySQL Database
+    participant Judge0 as Judge0 Remote Compiler
+    actor Leaderboard as Leaderboard Service
+
+    Candidate->>SB: POST /api/submissions {contestId, problemId, sourceCode, languageId}
+    SB->>DB: Validate contest is LIVE & student enrolled
+    SB->>DB: INSERT INTO submissions (status="QUEUED", passed=0, score=0)
+    SB->>Queue: enqueue(SubmissionJob)
+    SB-->>Candidate: HTTP 202 ACCEPTED {submissionId, status: "QUEUED"}
+
+    Worker->>Queue: queue.take()
+    Worker->>DB: UPDATE submissions SET status="JUDGING"
+    Worker->>DB: SELECT * FROM test_cases WHERE problem_id=?
+    DB-->>Worker: List of test cases (inputs & expected outputs)
+    Worker->>Judge0: POST /submissions/batch
+    Judge0-->>Worker: Return batch tokens
+    loop Poll every 1s until finished
+        Worker->>Judge0: GET /submissions/batch?tokens=...
+        Judge0-->>Worker: Execution status, stdout, stderr, time, memory
+    end
+    loop For each test case
+        Worker->>DB: INSERT INTO submission_test_results (verdict, time, memory)
+    end
+    Worker->>DB: UPDATE submissions SET status="ACCEPTED"/"WRONG_ANSWER", passed=?, total=?
+    Worker->>Leaderboard: Recalculate participant score & rank
+    Candidate->>SB: GET /api/submissions/{id}
+    SB->>DB: Fetch results
+    DB-->>SB: Return summary
+    SB-->>Candidate: Display testcase pass/fail breakdown
+</pre>
+        </div>
+      </div>
+
+      <!-- SEQ 4 -->
+      <div class="sub-card">
+        <div class="sub-title">Flow 4: Browser Integrity Events & Security Lockdown</div>
+        <div class="mermaid-box">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Student as Student Action (Browser)
+    participant Listeners as JS Event Listeners
+    participant SB as Spring Boot Backend
+    participant DB as MySQL Database
+    actor Admin as Admin Dashboard
+
+    alt Tab Switch / Window Blur
+        Student->>Listeners: Switch tab or minimize window
+        Listeners->>Listeners: Intercept visibilitychange / blur
+    else Fullscreen Exit
+        Student->>Listeners: Press ESC or exit full screen
+        Listeners->>Listeners: Intercept fullscreenchange
+    else DevTools / Copy-Paste Attempt
+        Student->>Listeners: Press F12 / Ctrl+Shift+I / Ctrl+C / Ctrl+V
+        Listeners->>Listeners: preventDefault() & block shortcut
+    end
+
+    Listeners->>SB: POST /api/proctoring/violation {eventType, metadata}
+    SB->>DB: Verify active session
+    SB->>DB: INSERT INTO proctoring_events (eventType, timestamp, metadata)
+    SB->>SB: Factor +5.0 penalty points into session risk score
+    SB-->>Listeners: HTTP 200 OK
+
+    Admin->>SB: GET /api/proctoring/session/{sessionId}/events
+    SB->>DB: SELECT * FROM proctoring_events
+    DB-->>SB: Return violation list
+    SB-->>Admin: Show timestamped activity alerts on review timeline
+</pre>
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'dark',
+      securityLevel: 'loose',
+      fontFamily: 'Inter, system-ui, sans-serif'
+    });
+
+    // Theme Switcher
+    function toggleTheme() {
+      const body = document.body;
+      body.classList.toggle('light-theme');
+      const isLight = body.classList.contains('light-theme');
+      document.getElementById('themeIcon').innerText = isLight ? '🌙' : '☀️';
+      document.getElementById('themeText').innerText = isLight ? 'Dark Display Mode' : 'Academic Print Mode (Light)';
+    }
+
+    // Download SVG function
+    function downloadSVG(svgId, filename) {
+      const svg = document.getElementById(svgId);
+      const serializer = new XMLSerializer();
+      let source = serializer.serializeToString(svg);
+      if (!source.match(/^<svg[^>]+xmlns="http\:\/\/www\.w3\.org\/2000\/svg"/)) {
+        source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      const blob = new Blob([source], {type: 'image/svg+xml;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // High-Resolution 300 DPI PNG exporter
+    function downloadPNG(svgId, filename) {
+      const svg = document.getElementById(svgId);
+      const serializer = new XMLSerializer();
+      const svgString = serializer.serializeToString(svg);
+      const canvas = document.createElement('canvas');
+      const scale = 2.5; // High-DPI scale
+      const width = svg.viewBox.baseVal.width || 1280;
+      const height = svg.viewBox.baseVal.height || 970;
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      const img = new Image();
+      const svgBlob = new Blob([svgString], {type: 'image/svg+xml;charset=utf-8'});
+      const url = URL.createObjectURL(svgBlob);
+
+      img.onload = function() {
+        const isLight = document.body.classList.contains('light-theme');
+        ctx.fillStyle = isLight ? '#ffffff' : '#0d0e12';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0);
+        const pngUrl = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    }
+
+    // Scroll active link highlight
+    window.addEventListener('scroll', () => {
+      const sections = document.querySelectorAll('section');
+      const navLinks = document.querySelectorAll('.nav-link');
+      let current = '';
+      sections.forEach(section => {
+        const sectionTop = section.offsetTop - 120;
+        if (pageYOffset >= sectionTop) {
+          current = section.getAttribute('id');
+        }
+      });
+      navLinks.forEach(link => {
+        link.classList.remove('active');
+        if (link.getAttribute('href') === '#' + current) {
+          link.classList.add('active');
+        }
+      });
+    });
+  </script>
+</body>
+</html>
