@@ -4,12 +4,23 @@ import QRCode from 'qrcode';
 import { 
   ArrowLeft, Clock, Code, CheckCircle, AlertTriangle, Camera, Laptop, 
   Smartphone, Monitor, RefreshCw, CheckCircle2, ShieldAlert, LogOut,
-  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck
+  Mic, MicOff, Eye, Volume2, Sparkles, ShieldCheck, Radio, Wifi, Zap, Trophy
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import api from '../utils/api';
 import CodeEditor from './CodeEditor';
+import Leaderboard from './Leaderboard';
+import { toast } from '../context/ToastContext';
 
 const CAPTURE_INTERVAL_MS = window.PROCTORING_CAPTURE_INTERVAL_MS || 5000;
+
+const WIZARD_STEPS = [
+  { key: 'SETUP_INTRO', step: 1, title: 'Workstation Setup', icon: Monitor },
+  { key: 'DEMO_PHOTOS', step: 2, title: 'Laptop Camera', icon: Camera },
+  { key: 'LIVENESS_CHALLENGE', step: 3, title: 'Liveness Check', icon: Eye },
+  { key: 'WAITING_FOR_MOBILE', step: 4, title: 'Mobile Pair (QR)', icon: Smartphone },
+  { key: 'READY', step: 5, title: 'Workspace Ready', icon: ShieldCheck }
+];
 
 export default function ContestDetail() {
   const { contestId } = useParams();
@@ -26,6 +37,7 @@ export default function ContestDetail() {
   const [isTabLocked, setIsTabLocked] = useState(false);
   const [lockReason, setLockReason] = useState('');
   const [toastWarning, setToastWarning] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const toastTimeoutRef = useRef(null);
   
   // Pre-exam room & dual-camera checklist
@@ -38,7 +50,7 @@ export default function ContestDetail() {
   // Proctoring States
   const [showEndModal, setShowEndModal] = useState(false);
   const [proctoringSession, setProctoringSession] = useState(null);
-  const [proctoringState, setProctoringState] = useState('NONE'); // 'NONE' | 'SETUP_INTRO' | 'DEMO_PHOTOS' | 'LIVENESS_CHALLENGE' | 'WAITING_FOR_MOBILE' | 'READY' | 'ACTIVE' | 'COMPLETED'
+  const [proctoringState, setProctoringState] = useState('SETUP_INTRO'); // 'SETUP_INTRO' | 'DEMO_PHOTOS' | 'LIVENESS_CHALLENGE' | 'WAITING_FOR_MOBILE' | 'READY' | 'ACTIVE' | 'COMPLETED'
   const [demoPhotos, setDemoPhotos] = useState([]);
   const [verifyingDemoPhoto, setVerifyingDemoPhoto] = useState(false);
   const [demoVerificationError, setDemoVerificationError] = useState('');
@@ -295,7 +307,7 @@ export default function ContestDetail() {
         await startLaptopCamera();
       }, 300);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to create proctoring session');
+      toast.error(err.response?.data?.message || 'Failed to create proctoring session');
     } finally {
       setLoading(false);
     }
@@ -316,7 +328,7 @@ export default function ContestDetail() {
       }
     } catch (err) {
       setCameraStatus('Error');
-      alert('Camera access is required for proctoring. Please allow permissions.');
+      toast.warning('Camera access is required for proctoring. Please allow permissions.');
     }
   };
 
@@ -666,7 +678,7 @@ export default function ContestDetail() {
     } catch (err) {
       console.error('Failed to start workspace:', err);
       const errMsg = err.response?.data?.message || err.message || 'Failed to start workspace';
-      alert(errMsg);
+      toast.error(errMsg);
       if (
         errMsg.toLowerCase().includes('already') || 
         errMsg.toLowerCase().includes('completed') || 
@@ -870,7 +882,9 @@ export default function ContestDetail() {
   };
 
   const handleFullscreenChange = async () => {
-    if (!document.fullscreenElement && proctoringSessionRef.current && isProctoringActiveRef.current) {
+    const fs = Boolean(document.fullscreenElement);
+    setIsFullscreen(fs);
+    if (!fs && proctoringSessionRef.current && isProctoringActiveRef.current) {
       triggerWarningToast('⚠️ Fullscreen exit detected! You must stay in fullscreen.');
       await logViolation('EXIT_FULLSCREEN', 'Student exited fullscreen mode');
       setLockReason('Fullscreen Mode Exited — Fullscreen is strictly mandatory');
@@ -1052,7 +1066,7 @@ export default function ContestDetail() {
   };
 
   const handleContestTimeExpired = async () => {
-    alert('Time limit reached. Submitting contest and ending proctoring session.');
+    toast.warning('Time limit reached. Submitting contest and ending proctoring session.', { duration: 6000 });
     await executeEndContest();
   };
 
@@ -1074,7 +1088,7 @@ export default function ContestDetail() {
   // Contest Completed Screen (guarantees clean render without falling through to black screen)
   if (proctoringState === 'COMPLETED') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: isFullscreen ? '100vh' : 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
         <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <Link to="/contests" style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}><ArrowLeft size={20} /></Link>
@@ -1082,38 +1096,49 @@ export default function ContestDetail() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem' }}>
-          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s', padding: '2.5rem 2rem' }}>
-            <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.1)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
-              <CheckCircle2 size={48} style={{ color: 'var(--color-success)' }} />
+        <div style={{ maxWidth: '960px', width: '100%', margin: '0 auto', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+          {/* Submission Status Card */}
+          <div className="glass-card" style={{ padding: '1.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.25rem', border: '1px solid rgba(74, 222, 128, 0.35)', background: 'linear-gradient(135deg, rgba(74, 222, 128, 0.05), rgba(99, 102, 241, 0.05))' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+              <div style={{ width: '52px', height: '52px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.15)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <CheckCircle2 size={30} style={{ color: 'var(--color-success)' }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 0.25rem 0', color: 'white' }}>
+                  Contest Submitted &amp; Finalized
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: 0, lineHeight: 1.4 }}>
+                  Your submissions for <strong>{contest?.title || 'this contest'}</strong> have been recorded and your proctoring audit session is closed.
+                </p>
+              </div>
             </div>
-
-            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
-              Contest Submitted &amp; Ended
-            </h2>
             
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-              Your submissions for <strong>{contest?.title || 'this contest'}</strong> have been recorded and your proctoring session is finalized.
-            </p>
+            <button 
+              className="btn btn-secondary" 
+              onClick={() => navigate('/contests')}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', fontSize: '0.9rem' }}
+            >
+              <ArrowLeft size={16} /> All Contests
+            </button>
+          </div>
 
-            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
-                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED &amp; SUBMITTED</span>
+          {/* Official Results & Standings Leaderboard */}
+          <div className="glass-card" style={{ padding: '2rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(245, 158, 11, 0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f59e0b' }}>
+                <Trophy size={20} />
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
-                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED &amp; ARCHIVED</span>
+              <div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'white' }}>
+                  Official Final Standings &amp; Scoreboard
+                </h3>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Check your rank, solved problems, and cumulative scores against all participants in this contest.
+                </span>
               </div>
             </div>
-
-            <button 
-              className="btn btn-primary" 
-              onClick={() => navigate('/contests')}
-              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-            >
-              <ArrowLeft size={18} /> Go to Dashboard
-            </button>
+            
+            <Leaderboard contestId={contestId} />
           </div>
         </div>
       </div>
@@ -1139,9 +1164,10 @@ export default function ContestDetail() {
           <button className="btn btn-primary" onClick={async () => {
             try {
               await api.post(`/api/contests/${contestId}/enroll`);
+              toast.success('Successfully enrolled in contest!');
               fetchContestData();
             } catch (err) {
-              alert(err.response?.data?.message || 'Enrollment failed');
+              toast.error(err.response?.data?.message || 'Enrollment failed');
             }
           }}>Enroll Now</button>
         </div>
@@ -1152,7 +1178,7 @@ export default function ContestDetail() {
   // Active Contest Editor Workspace
   if (proctoringState === 'ACTIVE') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)' }} onContextMenu={(e) => e.preventDefault()}>
+      <div style={{ display: 'flex', flexDirection: 'column', height: isFullscreen ? '100vh' : 'calc(100vh - 64px)' }} onContextMenu={(e) => e.preventDefault()}>
         
         {/* Mobile Disconnected Banner Warning */}
         {mobileDisconnected && (
@@ -1162,22 +1188,56 @@ export default function ContestDetail() {
           </div>
         )}
 
-        {/* Workspace Header */}
-        <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* Workspace Header - Cyber Mission Control HUD */}
+        <div style={{ 
+          background: 'linear-gradient(180deg, rgba(13, 16, 26, 0.95) 0%, rgba(7, 8, 13, 0.98) 100%)', 
+          borderBottom: '1px solid var(--border-color)', 
+          padding: '0.65rem 1.75rem', 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          backdropFilter: 'blur(20px)',
+          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.4)'
+        }}>
+          {/* Left Title & Status */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button onClick={handleExitContest} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
-              <ArrowLeft size={20} />
-            </button>
+            <motion.button 
+              whileHover={{ scale: 1.08 }} 
+              whileTap={{ scale: 0.95 }}
+              onClick={handleExitContest} 
+              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.45rem' }}
+              title="Return to Contests"
+            >
+              <ArrowLeft size={18} />
+            </motion.button>
             <div>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 600, marginBottom: '0.1rem' }}>{contest?.title || 'Contest Workspace'}</h2>
-              <span className="badge badge-live" style={{ fontSize: '0.65rem' }}>{contest?.status || 'LIVE'}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: 'white', letterSpacing: '-0.02em' }}>
+                  {contest?.title || 'Contest Workspace'}
+                </h2>
+                <span className="badge badge-live" style={{ fontSize: '0.65rem', padding: '0.15rem 0.55rem' }}>
+                  <span className="status-dot status-dot-emerald" /> {contest?.status || 'LIVE'}
+                </span>
+              </div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Session ID: <strong style={{ color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{proctoringSession?.id ? `SEC-${String(proctoringSession.id).padStart(4, '0')}` : 'ACTIVE'}</strong>
+              </span>
             </div>
           </div>
 
-          {/* Connection / Proctoring Indicator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {/* Live Laptop Camera Preview Thumbnail */}
-            <div style={{ width: '100px', height: '62px', borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--border-color)', position: 'relative', background: '#000' }}>
+          {/* Right: Color-Coded Telemetry & Proctoring Mission Control */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            
+            {/* Live Camera Viewfinder with Tactical Reticle HUD */}
+            <div className="hud-reticle-box" style={{ 
+              width: '108px', 
+              height: '66px', 
+              borderRadius: '6px', 
+              position: 'relative', 
+              background: '#000',
+              border: '1px solid rgba(6, 182, 212, 0.4)',
+              boxShadow: '0 0 15px rgba(6, 182, 212, 0.15)'
+            }}>
               <video 
                 ref={videoRef} 
                 autoPlay 
@@ -1186,54 +1246,127 @@ export default function ContestDetail() {
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
               />
               <canvas ref={canvasRef} style={{ display: 'none' }} width="320" height="240" />
-              <span style={{ position: 'absolute', bottom: '2px', left: '4px', fontSize: '0.55rem', color: '#4ade80', fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.8)' }}>
-                ● REC
+              
+              {/* Overlay Badges */}
+              <div style={{ position: 'absolute', top: '3px', right: '4px', zIndex: 6, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444', animation: 'pulseDanger 1.5s infinite', display: 'inline-block' }} />
+                <span style={{ fontSize: '0.55rem', color: '#f87171', fontWeight: 800, letterSpacing: '0.05em' }}>REC</span>
+              </div>
+              <span style={{ position: 'absolute', bottom: '2px', left: '4px', zIndex: 6, fontSize: '0.52rem', color: 'var(--color-cyan)', fontWeight: 700, textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}>
+                CAM 1 • 5s
               </span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
-                <Laptop size={12} style={{ color: 'var(--color-success)' }} />
-                <span style={{ color: 'var(--text-secondary)' }}>Laptop Feed:</span>
-                <strong style={{ color: 'var(--color-success)' }}>Active</strong>
+            {/* Telemetry Status Pills Grid */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+              
+              {/* Laptop Camera Pill */}
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.45rem', 
+                background: 'rgba(6, 182, 212, 0.08)', 
+                padding: '0.2rem 0.6rem', 
+                borderRadius: '6px', 
+                border: '1px solid rgba(6, 182, 212, 0.25)', 
+                fontSize: '0.72rem' 
+              }}>
+                <Laptop size={12} style={{ color: 'var(--color-cyan)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Laptop 60°:</span>
+                <span style={{ color: 'var(--color-cyan)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                  <span className="status-dot status-dot-cyan" /> Active
+                </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
+              {/* Mobile Camera Pill */}
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.45rem', 
+                background: mobileDisconnected ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.08)', 
+                padding: '0.2rem 0.6rem', 
+                borderRadius: '6px', 
+                border: mobileDisconnected ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid rgba(16, 185, 129, 0.25)', 
+                fontSize: '0.72rem' 
+              }}>
                 <Smartphone size={12} style={{ color: mobileDisconnected ? 'var(--color-danger)' : 'var(--color-success)' }} />
-                <span style={{ color: 'var(--text-secondary)' }}>Mobile Feed:</span>
-                <strong style={{ color: mobileDisconnected ? 'var(--color-danger)' : 'var(--color-success)' }}>{mobileStatus}</strong>
+                <span style={{ color: 'var(--text-secondary)' }}>Mobile 90°:</span>
+                <span style={{ color: mobileDisconnected ? 'var(--color-danger)' : 'var(--color-success)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                  <span className={`status-dot ${mobileDisconnected ? 'status-dot-crimson' : 'status-dot-emerald'}`} />
+                  {mobileStatus}
+                </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
-                <Mic size={12} style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-success)' }} />
-                <span style={{ color: 'var(--text-secondary)' }}>Voice Monitor:</span>
-                <strong style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-success)' }}>{audioStatus}</strong>
+              {/* Voice Sentinel Pill */}
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.45rem', 
+                background: audioStatus === 'Speech Detected' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(168, 85, 247, 0.08)', 
+                padding: '0.2rem 0.6rem', 
+                borderRadius: '6px', 
+                border: audioStatus === 'Speech Detected' ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(168, 85, 247, 0.25)', 
+                fontSize: '0.72rem' 
+              }}>
+                <Mic size={12} style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-accent)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Voice AI:</span>
+                <span style={{ color: audioStatus === 'Speech Detected' ? 'var(--color-warning)' : 'var(--color-accent)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {audioStatus.includes('Active') ? (
+                    <span className="audio-bars">
+                      <span className="audio-bar" />
+                      <span className="audio-bar" />
+                      <span className="audio-bar" />
+                      <span className="audio-bar" />
+                    </span>
+                  ) : null}
+                  {audioStatus}
+                </span>
               </div>
+
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.4rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            {/* Contest Countdown Timer HUD */}
+            <div style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '0.5rem', 
+              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(20, 24, 39, 0.7) 100%)', 
+              padding: '0.45rem 0.9rem', 
+              borderRadius: 'var(--radius-sm)', 
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              boxShadow: '0 0 15px rgba(245, 158, 11, 0.1)'
+            }}>
               <Clock size={16} style={{ color: 'var(--color-warning)' }} />
-              <span style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, color: 'var(--color-warning)' }}>{timeRemaining}</span>
+              <div>
+                <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Remaining</div>
+                <span style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 800, fontSize: '0.95rem', color: '#fbbf24', letterSpacing: '0.05em' }}>
+                  {timeRemaining}
+                </span>
+              </div>
             </div>
 
-            <button 
+            {/* End Contest CTA Button */}
+            <motion.button 
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
               onClick={handleEndContest}
               style={{
-                padding: '0.4rem 0.9rem',
-                fontSize: '0.8rem',
-                fontWeight: 600,
+                padding: '0.5rem 1rem',
+                fontSize: '0.82rem',
+                fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.4rem',
-                background: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid var(--color-danger)',
-                color: '#f87171',
+                background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(185, 28, 28, 0.3) 100%)',
+                border: '1px solid rgba(239, 68, 68, 0.5)',
+                color: '#fca5a5',
                 borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                boxShadow: '0 2px 10px rgba(239, 68, 68, 0.15)'
               }}
             >
               <LogOut size={14} /> End Contest
-            </button>
+            </motion.button>
           </div>
         </div>
 
@@ -1495,412 +1628,754 @@ export default function ContestDetail() {
   }
 
   // Proctoring Setup Wizard Views
+  const currentStepObj = WIZARD_STEPS.find(s => s.key === proctoringState) || WIZARD_STEPS[0];
+  const currentStepNum = currentStepObj.step;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
-      {/* Step Header */}
-      <div style={{ background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', padding: '0.75rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <Link to="/contests" style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}><ArrowLeft size={20} /></Link>
-          <h2 style={{ fontSize: '1.15rem', fontWeight: 600 }}>{contest?.title || 'Contest'} — Proctoring Setup</h2>
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: isFullscreen ? '100vh' : 'calc(100vh - 64px)', background: 'var(--bg-primary)' }}>
+      
+      {/* Top Header & Visual Progress Stepper */}
+      <div style={{ 
+        background: 'linear-gradient(180deg, rgba(13, 16, 26, 0.95) 0%, rgba(7, 8, 13, 0.98) 100%)', 
+        borderBottom: '1px solid var(--border-color)', 
+        padding: '0.85rem 2rem',
+        backdropFilter: 'blur(16px)'
+      }}>
+        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <Link to="/contests" style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '0.4rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+              <ArrowLeft size={18} />
+            </Link>
+            <div>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, color: 'white' }}>
+                {contest?.title || 'Contest'}
+              </h2>
+              <span style={{ fontSize: '0.75rem', color: 'var(--color-cyan)', fontWeight: 600 }}>
+                AI Dual-Camera Proctoring Verification
+              </span>
+            </div>
+          </div>
+
+          {/* Stepper Dots & Labels */}
+          {proctoringState !== 'COMPLETED' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              {WIZARD_STEPS.map((step, idx) => {
+                const StepIcon = step.icon;
+                const isPassed = step.step < currentStepNum;
+                const isCurrent = step.step === currentStepNum;
+
+                let pillColor = 'var(--text-muted)';
+                let pillBg = 'rgba(255,255,255,0.02)';
+                let pillBorder = 'var(--border-color)';
+
+                if (isPassed) {
+                  pillColor = 'var(--color-success)';
+                  pillBg = 'rgba(16, 185, 129, 0.1)';
+                  pillBorder = 'rgba(16, 185, 129, 0.35)';
+                } else if (isCurrent) {
+                  pillColor = 'var(--color-primary)';
+                  pillBg = 'rgba(99, 102, 241, 0.15)';
+                  pillBorder = 'var(--color-primary)';
+                }
+
+                return (
+                  <div key={step.key} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.35rem 0.65rem',
+                      borderRadius: '20px',
+                      background: pillBg,
+                      border: `1px solid ${pillBorder}`,
+                      color: isCurrent ? 'white' : pillColor,
+                      fontSize: '0.75rem',
+                      fontWeight: isCurrent ? 700 : 500,
+                      boxShadow: isCurrent ? '0 0 15px rgba(99, 102, 241, 0.3)' : 'none',
+                      transition: 'all 0.3s ease'
+                    }}>
+                      {isPassed ? (
+                        <CheckCircle2 size={13} style={{ color: 'var(--color-success)' }} />
+                      ) : (
+                        <StepIcon size={13} style={{ color: isCurrent ? 'var(--color-primary)' : pillColor }} />
+                      )}
+                      <span>{step.title}</span>
+                    </div>
+
+                    {idx < WIZARD_STEPS.length - 1 && (
+                      <div style={{
+                        width: '14px',
+                        height: '2px',
+                        background: isPassed ? 'var(--color-success)' : 'rgba(255,255,255,0.1)',
+                        transition: 'background 0.3s'
+                      }} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
         </div>
       </div>
 
-      <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem' }}>
-        
-        {proctoringState === 'SETUP_INTRO' && (
-          <div className="glass-card" style={{ maxWidth: '760px', width: '100%', animation: 'slideUp 0.4s', padding: '2rem' }}>
-            <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
-              <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(99, 102, 241, 0.15)', border: '2px solid var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
-                <Monitor size={32} style={{ color: 'var(--color-primary)' }} />
-              </div>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.4rem', color: 'white' }}>
-                Exam Environment &amp; Dual-Camera Setup Guide
-              </h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: '1.5', maxWidth: '620px', margin: '0 auto' }}>
-                To maintain test fairness and prevent false violation flags, please arrange your workstation according to the instructions below before beginning verification.
-              </p>
-            </div>
-
-            {/* Instruction Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-              
-              {/* Card 1: Laptop Front Camera */}
-              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-primary)', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
-                  <Laptop size={18} />
-                  <span>1. Front Laptop Camera (Facial &amp; Screen View)</span>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
-                  <li><strong>Positioning:</strong> Directly centered in front of you at eye level.</li>
-                  <li><strong>Lighting:</strong> Ensure your face is evenly illuminated from the front. Avoid bright windows or glares directly behind you.</li>
-                  <li><strong>Face Alignment:</strong> Your full face, neck, and shoulders must be centered throughout the test.</li>
-                  <li><strong>Gaze:</strong> Maintain eye focus on your screen. Deflecting gaze or looking away will trigger anti-cheat warnings.</li>
-                </ul>
-              </div>
-
-              {/* Card 2: Mobile Phone Side Camera */}
-              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-accent)', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
-                  <Smartphone size={18} />
-                  <span>2. Side Mobile Camera (Workstation View)</span>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
-                  <li><strong>Angle &amp; Distance:</strong> Place your paired phone to your side (at a <strong>60° to 90° angle</strong>), 3 to 5 feet (1–1.5m) away.</li>
-                  <li><strong>Mounting:</strong> Prop your phone securely on a stand, books, or mug tilted slightly downward toward the desk.</li>
-                  <li><strong>Required Frame Coverage:</strong> The camera <strong>MUST simultaneously capture</strong>:
-                    <div style={{ color: 'white', fontWeight: 600, marginTop: '3px' }}>
-                      • You (side profile &amp; upright posture)<br/>
-                      • Laptop screen and keyboard surface<br/>
-                      • Both of your hands working on the keyboard/mouse
-                    </div>
-                  </li>
-                  <li><strong>Stability:</strong> Phone must remain stationary on the stand for the entire contest.</li>
-                </ul>
-              </div>
-
-              {/* Card 3: Clean Desk Policy */}
-              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
-                  <AlertTriangle size={18} />
-                  <span>3. Clean Desk &amp; Electronic Devices</span>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
-                  <li><strong>Desk Clearance:</strong> Remove all secondary laptops, external monitors, iPads, notes, notebooks, and reference sheets.</li>
-                  <li><strong>No Wearables:</strong> Smartwatches, fitness bands, and headphones/earbuds are strictly forbidden.</li>
-                  <li><strong>Only Allowed Items:</strong> Laptop, keyboard, mouse, mousepad, and your proctoring phone on its stand.</li>
-                </ul>
-              </div>
-
-              {/* Card 4: Room Isolation & Quiet */}
-              <div style={{ background: 'var(--bg-tertiary)', padding: '1.25rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, marginBottom: '0.75rem', fontSize: '0.95rem' }}>
-                  <ShieldCheck size={18} />
-                  <span>4. Room Isolation &amp; Audio Silence</span>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
-                  <li><strong>Solo Environment:</strong> You must sit alone in a private room with the door closed. No other individuals may enter.</li>
-                  <li><strong>Continuous Audio AI:</strong> Microphone audio is continuously transcribed and analyzed by AI for problem discussions or voice prompts.</li>
-                  <li><strong>Silence:</strong> Avoid speaking aloud, reading questions aloud, or having background music/TV playing.</li>
-                </ul>
-              </div>
-
-            </div>
-
-            {/* Interactive Confirmation Checklist */}
-            <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '1.25rem', marginBottom: '1.5rem' }}>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'white', marginBottom: '0.75rem' }}>
-                Pre-Exam Environment Checklist (Check all to proceed):
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={setupChecklist.cameraPosition} 
-                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, cameraPosition: e.target.checked }))}
-                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
-                  />
-                  <span>
-                    <strong>Camera Positioning:</strong> I have placed my laptop directly in front of me and positioned my secondary mobile phone at a 60°–90° side angle capturing my hands, keyboard, and screen.
-                  </span>
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={setupChecklist.deskCleared} 
-                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, deskCleared: e.target.checked }))}
-                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
-                  />
-                  <span>
-                    <strong>Clean Workstation:</strong> My desk is completely cleared of notes, extra phones, secondary displays, headphones, and smartwatches.
-                  </span>
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={setupChecklist.roomIsolated} 
-                    onChange={(e) => setSetupChecklist(prev => ({ ...prev, roomIsolated: e.target.checked }))}
-                    style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-primary)' }}
-                  />
-                  <span>
-                    <strong>Room Privacy:</strong> I am alone in a quiet, closed room and understand that talking aloud, background speech, or tab switching will be flagged as cheating violations.
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
-              <button 
-                className="btn btn-primary" 
-                onClick={initProctoringSession} 
-                disabled={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated)}
-                style={{ 
-                  padding: '0.9rem 2.5rem', 
-                  fontSize: '1rem', 
-                  fontWeight: 700,
-                  opacity: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 1 : 0.5,
-                  cursor: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 'pointer' : 'not-allowed',
-                  transition: 'opacity 0.2s ease'
-                }}
-              >
-                Proceed to Camera Verification
-              </button>
-            </div>
-          </div>
-        )}
-
-        {proctoringState === 'DEMO_PHOTOS' && (
-          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
-            <h3 style={{ marginBottom: '0.5rem', fontSize: '1.3rem' }}>Laptop Camera Verification</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-              Photo: <strong>{Math.min(5, demoPhotos.length + 1)} / 5</strong> • Exactly 1 person must be visible in frame
-            </p>
-
-            {/* Webcam video feed */}
-            <div style={{ width: '100%', height: '260px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.25rem' }}>
-              <video 
-                ref={videoRef} 
-                autoPlay 
-                playsInline 
-                muted 
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <canvas ref={canvasRef} style={{ display: 'none' }} />
-
-              <span style={{ position: 'absolute', bottom: '10px', left: '10px', background: 'rgba(0,0,0,0.6)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', color: 'white' }}>
-                Camera Status: {cameraStatus}
-              </span>
-
-              {verifyingDemoPhoto && (
-                <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#60a5fa' }}>
-                  <RefreshCw className="spinner" size={28} style={{ animation: 'spin 1.5s linear infinite' }} />
-                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>AI Verifying Single Person in Frame...</span>
-                </div>
-              )}
-            </div>
-
-            {/* Verification Error Alert */}
-            {demoVerificationError && (
-              <div style={{ 
-                background: 'rgba(239, 68, 68, 0.15)', 
-                border: '1px solid rgba(239, 68, 68, 0.3)', 
-                color: '#f87171', 
-                borderRadius: '6px', 
-                padding: '0.6rem 0.85rem', 
-                fontSize: '0.85rem', 
-                marginBottom: '1rem',
-                textAlign: 'left',
-                fontWeight: 600
-              }}>
-                {demoVerificationError}
-              </div>
-            )}
-
-            {/* Verification Success Alert */}
-            {demoVerificationSuccess && !demoVerificationError && (
-              <div style={{ 
-                background: 'rgba(16, 185, 129, 0.15)', 
-                border: '1px solid rgba(16, 185, 129, 0.3)', 
-                color: '#34d399', 
-                borderRadius: '6px', 
-                padding: '0.6rem 0.85rem', 
-                fontSize: '0.85rem', 
-                marginBottom: '1rem',
-                textAlign: 'left',
-                fontWeight: 600
-              }}>
-                {demoVerificationSuccess}
-              </div>
-            )}
-
-            {/* Photo capture button */}
-            <button 
-              className="btn btn-primary" 
-              onClick={handleCaptureDemoPhoto} 
-              disabled={cameraStatus !== 'Ready' || verifyingDemoPhoto || demoPhotos.length >= 5} 
-              style={{ width: '100%', padding: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+      {/* Wizard Main Container */}
+      <div style={{ display: 'flex', flex: 1, justifyContent: 'center', alignItems: 'center', padding: '2rem 1.5rem' }}>
+        <AnimatePresence mode="wait">
+          
+          {/* STEP 1: SETUP INTRO */}
+          {(proctoringState === 'SETUP_INTRO' || proctoringState === 'NONE') && (
+            <motion.div 
+              key="SETUP_INTRO"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '820px', width: '100%', padding: '2.25rem 2rem' }}
             >
-              {verifyingDemoPhoto ? (
-                <>
-                  <RefreshCw className="spinner" size={16} style={{ animation: 'spin 1.5s linear infinite' }} />
-                  <span>Verifying Single Person...</span>
-                </>
-              ) : (
-                <>
-                  <Camera size={16} />
-                  <span>Capture &amp; Verify Photo {demoPhotos.length + 1}</span>
-                </>
-              )}
-            </button>
+              <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+                <div style={{ 
+                  width: '60px', 
+                  height: '60px', 
+                  borderRadius: '50%', 
+                  background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.15) 0%, rgba(99, 102, 241, 0.15) 100%)', 
+                  border: '2px solid var(--color-cyan)', 
+                  boxShadow: '0 0 20px rgba(6, 182, 212, 0.25)',
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'center', 
+                  margin: '0 auto 1rem' 
+                }}>
+                  <Monitor size={30} style={{ color: 'var(--color-cyan)' }} />
+                </div>
+                <h3 style={{ fontSize: '1.55rem', fontWeight: 800, marginBottom: '0.4rem', color: 'white', letterSpacing: '-0.02em' }}>
+                  Exam Environment &amp; Dual-Camera Setup Guide
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: '1.5', maxWidth: '640px', margin: '0 auto' }}>
+                  SecureOA uses concurrent dual-view computer vision to monitor the testing environment. Arrange your physical space according to the color-coded protocols below.
+                </p>
+              </div>
 
-            {/* Small thumbnails of captured photos */}
-            {demoPhotos.length > 0 && (
-              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.25rem' }}>
-                {demoPhotos.map((ph, idx) => (
-                  <div key={idx} style={{ position: 'relative', width: '60px', height: '45px', border: '2px solid var(--color-success)', borderRadius: '4px', overflow: 'hidden' }}>
-                    <img src={ph} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '0.65rem', background: 'rgba(0,0,0,0.7)', color: '#34d399', borderRadius: '2px', padding: '0 2px' }}>
-                      #{idx + 1}
-                    </span>
+              {/* 4 Color-Coded Guidance Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+                
+                {/* Card 1: Laptop Front Camera (Cyan) */}
+                <div style={{ 
+                  background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.05) 0%, rgba(19, 23, 38, 0.7) 100%)', 
+                  padding: '1.25rem', 
+                  borderRadius: 'var(--radius-sm)', 
+                  border: '1px solid rgba(6, 182, 212, 0.25)',
+                  boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-cyan)', fontWeight: 700, marginBottom: '0.65rem', fontSize: '0.92rem' }}>
+                    <Laptop size={18} />
+                    <span>1. Front Laptop Camera (Facial &amp; Identity)</span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {proctoringState === 'LIVENESS_CHALLENGE' && (
-          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.12)', border: '2px solid var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
-              <Eye size={36} style={{ color: 'var(--color-primary)' }} />
-            </div>
-
-            <h3 style={{ marginBottom: '0.5rem', fontSize: '1.35rem', fontWeight: 700 }}>Candidate Liveness Verification</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
-              To prevent photo spoofing and proxy attendance, please complete the live action challenge.
-            </p>
-
-            {/* Webcam video feed */}
-            <div style={{ width: '100%', height: '240px', background: '#000', borderRadius: 'var(--radius-sm)', overflow: 'hidden', position: 'relative', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
-              <video 
-                ref={videoRef} 
-                autoPlay 
-                playsInline 
-                muted 
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <span style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.7)', padding: '0.3rem 0.75rem', borderRadius: '20px', fontSize: '0.8rem', color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '0.35rem', border: '1px solid rgba(96,165,250,0.3)' }}>
-                <Sparkles size={12} /> AI Live Detection
-              </span>
-            </div>
-
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: '1.5rem', textAlign: 'left' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.6rem' }}>
-                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: livenessStep === 'BLINK' ? 'var(--color-primary)' : 'var(--color-success)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>
-                  1
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                    <li><strong>Positioning:</strong> Directly in front of you at eye level ($60^\circ$ FoV).</li>
+                    <li><strong>Lighting:</strong> Face evenly lit; avoid strong backlights or windows.</li>
+                    <li><strong>Biometric Check:</strong> Full face, neck, and shoulders must be centered.</li>
+                    <li><strong>Gaze Tracking:</strong> Looking away from screen triggers anomaly points.</li>
+                  </ul>
                 </div>
-                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Blink your eyes twice naturally
-                </span>
-                <CheckCircle2 size={16} style={{ color: 'var(--color-success)', marginLeft: 'auto' }} />
-              </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: livenessStep === 'HEAD_TURN' ? 'var(--color-primary)' : 'rgba(255,255,255,0.1)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>
-                  2
+                {/* Card 2: Mobile Phone Side Camera (Purple) */}
+                <div style={{ 
+                  background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.05) 0%, rgba(19, 23, 38, 0.7) 100%)', 
+                  padding: '1.25rem', 
+                  borderRadius: 'var(--radius-sm)', 
+                  border: '1px solid rgba(168, 85, 247, 0.25)',
+                  boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-accent)', fontWeight: 700, marginBottom: '0.65rem', fontSize: '0.92rem' }}>
+                    <Smartphone size={18} />
+                    <span>2. Side Mobile Camera (Perpendicular $90^\circ$)</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                    <li><strong>Angle &amp; Distance:</strong> Positioned at <strong>perpendicular $90^\circ$ side view</strong>, 3–4 feet away.</li>
+                    <li><strong>Required Coverage:</strong> Side profile, laptop screen, desk, and both hands.</li>
+                    <li><strong>Periodic Selfie (60s):</strong> Camera toggles briefly to selfie to verify holder.</li>
+                    <li><strong>Stability:</strong> Phone must rest stationary on a stable stand or books.</li>
+                  </ul>
                 </div>
-                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Turn your head slightly to the left / right
-                </span>
-              </div>
-            </div>
 
-            <button 
-              className="btn btn-primary" 
-              onClick={handlePassLivenessChallenge}
-              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 700 }}
+                {/* Card 3: Clean Desk Policy (Amber) */}
+                <div style={{ 
+                  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.05) 0%, rgba(19, 23, 38, 0.7) 100%)', 
+                  padding: '1.25rem', 
+                  borderRadius: 'var(--radius-sm)', 
+                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                  boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontWeight: 700, marginBottom: '0.65rem', fontSize: '0.92rem' }}>
+                    <AlertTriangle size={18} />
+                    <span>3. Clean Desk Policy &amp; Devices</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                    <li><strong>Clear Desk:</strong> No secondary monitors, notes, cheat sheets, or books.</li>
+                    <li><strong>No Extra Gadgets:</strong> Extra phones, earbuds, and smartwatches prohibited.</li>
+                    <li><strong>YOLOv8 Detection:</strong> Contraband electronics will flag a $+50$ penalty.</li>
+                  </ul>
+                </div>
+
+                {/* Card 4: Room Isolation (Emerald) */}
+                <div style={{ 
+                  background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(19, 23, 38, 0.7) 100%)', 
+                  padding: '1.25rem', 
+                  borderRadius: 'var(--radius-sm)', 
+                  border: '1px solid rgba(16, 185, 129, 0.25)',
+                  boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, marginBottom: '0.65rem', fontSize: '0.92rem' }}>
+                    <ShieldCheck size={18} />
+                    <span>4. Room Privacy &amp; Speech AI</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                    <li><strong>Solo Room:</strong> Door closed, zero other persons allowed in the room.</li>
+                    <li><strong>Voice AI Sentinel:</strong> Ollama LLM flags DSA collusion questions.</li>
+                    <li><strong>Anti-Cheat Locks:</strong> Tab switching and fullscreen exits lock the workspace.</li>
+                  </ul>
+                </div>
+
+              </div>
+
+              {/* Interactive Color-Coded Confirmation Checklist */}
+              <div style={{ 
+                background: 'rgba(255,255,255,0.02)', 
+                border: '1px solid var(--border-color)', 
+                borderRadius: 'var(--radius-sm)', 
+                padding: '1.25rem', 
+                marginBottom: '1.5rem' 
+              }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'white', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Zap size={16} style={{ color: 'var(--color-primary)' }} />
+                  Pre-Exam Workstation Checklist (Check all to proceed):
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  
+                  <label style={{ 
+                    display: 'flex', 
+                    alignItems: 'flex-start', 
+                    gap: '12px', 
+                    cursor: 'pointer', 
+                    fontSize: '0.85rem', 
+                    color: setupChecklist.cameraPosition ? 'white' : 'var(--text-secondary)',
+                    background: setupChecklist.cameraPosition ? 'rgba(6, 182, 212, 0.08)' : 'rgba(255,255,255,0.01)',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '6px',
+                    border: setupChecklist.cameraPosition ? '1px solid rgba(6, 182, 212, 0.35)' : '1px solid transparent',
+                    transition: 'all 0.2s ease'
+                  }}>
+                    <input 
+                      type="checkbox" 
+                      checked={setupChecklist.cameraPosition} 
+                      onChange={(e) => setSetupChecklist(prev => ({ ...prev, cameraPosition: e.target.checked }))}
+                      style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-cyan)', width: '16px', height: '16px' }}
+                    />
+                    <span>
+                      <strong style={{ color: 'var(--color-cyan)' }}>Camera Positioning:</strong> Laptop camera is frontally centered, and my secondary phone is perpendicular ($90^\circ$ side view) capturing screen, desk, and hands.
+                    </span>
+                  </label>
+
+                  <label style={{ 
+                    display: 'flex', 
+                    alignItems: 'flex-start', 
+                    gap: '12px', 
+                    cursor: 'pointer', 
+                    fontSize: '0.85rem', 
+                    color: setupChecklist.deskCleared ? 'white' : 'var(--text-secondary)',
+                    background: setupChecklist.deskCleared ? 'rgba(245, 158, 11, 0.08)' : 'rgba(255,255,255,0.01)',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '6px',
+                    border: setupChecklist.deskCleared ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid transparent',
+                    transition: 'all 0.2s ease'
+                  }}>
+                    <input 
+                      type="checkbox" 
+                      checked={setupChecklist.deskCleared} 
+                      onChange={(e) => setSetupChecklist(prev => ({ ...prev, deskCleared: e.target.checked }))}
+                      style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-warning)', width: '16px', height: '16px' }}
+                    />
+                    <span>
+                      <strong style={{ color: '#fbbf24' }}>Clean Workstation:</strong> Desk is clear of extra monitors, notes, headphones, smartwatches, and unauthorized electronics.
+                    </span>
+                  </label>
+
+                  <label style={{ 
+                    display: 'flex', 
+                    alignItems: 'flex-start', 
+                    gap: '12px', 
+                    cursor: 'pointer', 
+                    fontSize: '0.85rem', 
+                    color: setupChecklist.roomIsolated ? 'white' : 'var(--text-secondary)',
+                    background: setupChecklist.roomIsolated ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255,255,255,0.01)',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '6px',
+                    border: setupChecklist.roomIsolated ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                    transition: 'all 0.2s ease'
+                  }}>
+                    <input 
+                      type="checkbox" 
+                      checked={setupChecklist.roomIsolated} 
+                      onChange={(e) => setSetupChecklist(prev => ({ ...prev, roomIsolated: e.target.checked }))}
+                      style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--color-success)', width: '16px', height: '16px' }}
+                    />
+                    <span>
+                      <strong style={{ color: '#34d399' }}>Room Privacy:</strong> I am alone in a quiet, closed room. I understand that spoken collusion or tab switching will raise critical violations.
+                    </span>
+                  </label>
+
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <motion.button 
+                  whileHover={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? {} : { scale: 1.02 }}
+                  whileTap={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? {} : { scale: 0.98 }}
+                  className="btn btn-primary" 
+                  onClick={initProctoringSession} 
+                  disabled={!(setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated)}
+                  style={{ 
+                    padding: '0.9rem 2.8rem', 
+                    fontSize: '1rem', 
+                    fontWeight: 700,
+                    opacity: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 1 : 0.45,
+                    cursor: (setupChecklist.cameraPosition && setupChecklist.deskCleared && setupChecklist.roomIsolated) ? 'pointer' : 'not-allowed',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <Camera size={18} /> Proceed to Camera Verification
+                </motion.button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* STEP 2: DEMO PHOTOS */}
+          {proctoringState === 'DEMO_PHOTOS' && (
+            <motion.div 
+              key="DEMO_PHOTOS"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '560px', width: '100%', textAlign: 'center', padding: '2rem' }}
             >
-              <CheckCircle2 size={18} /> Confirm Actions & Complete Verification
-            </button>
-          </div>
-        )}
-
-        {proctoringState === 'WAITING_FOR_MOBILE' && (
-          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
-            <Smartphone size={48} style={{ color: 'var(--color-primary)', marginBottom: '1.25rem' }} />
-            <h3 style={{ marginBottom: '0.75rem' }}>Connect Your Mobile</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
-              Please scan this QR code with your mobile phone to connect your secondary camera feed.
-            </p>
-
-            {/* Render Pairing QR Code */}
-            {qrCodeDataUrl ? (
-              <div style={{ background: 'white', padding: '1rem', display: 'inline-block', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
-                <img src={qrCodeDataUrl} alt="Pairing QR Code" style={{ width: '180px', height: '180px' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <h3 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: 'white' }}>Laptop Camera Verification</h3>
+                <span className="badge badge-cyan" style={{ fontSize: '0.75rem' }}>
+                  Photo {Math.min(5, demoPhotos.length + 1)} of 5
+                </span>
               </div>
-            ) : (
-              <div style={{ height: '180px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <RefreshCw className="spinner" style={{ animation: 'spin 1.5s linear infinite' }} />
-              </div>
-            )}
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem', textAlign: 'left' }}>
+                Capture 5 clear baseline photos of your face. Exactly 1 person must be detected by the AI model.
+              </p>
 
-            {/* Tunnel URL override input for local development */}
-            {window.location.hostname === 'localhost' && (
-              <div style={{ marginBottom: '1.5rem', textAlign: 'left', background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem', fontWeight: 600 }}>
-                  Local Development QR Origin Override:
-                </label>
-                <input 
-                  type="text" 
-                  value={tunnelHost} 
-                  onChange={(e) => handleTunnelHostChange(e.target.value)}
-                  placeholder="e.g. https://z7n471dm-3000.inc1.devtunnels.ms"
-                  style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'white', fontSize: '0.8rem' }}
+              {/* Webcam video feed with Reticle */}
+              <div className="hud-reticle-box" style={{ 
+                width: '100%', 
+                height: '270px', 
+                background: '#000', 
+                borderRadius: 'var(--radius-sm)', 
+                position: 'relative', 
+                border: '1px solid rgba(6, 182, 212, 0.4)', 
+                boxShadow: '0 0 20px rgba(6, 182, 212, 0.15)',
+                marginBottom: '1.25rem' 
+              }}>
+                <video 
+                  ref={videoRef} 
+                  autoPlay 
+                  playsInline 
+                  muted 
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', display: 'block', marginTop: '0.25rem' }}>
-                  Leave blank to use current origin ({window.location.origin}).
+                <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+                <span style={{ position: 'absolute', bottom: '10px', left: '10px', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', padding: '0.25rem 0.65rem', borderRadius: '4px', fontSize: '0.75rem', color: 'white', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <span className={`status-dot ${cameraStatus === 'Ready' ? 'status-dot-emerald' : 'status-dot-amber'}`} />
+                  Camera: {cameraStatus}
+                </span>
+
+                {verifyingDemoPhoto && (
+                  <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', color: '#38bdf8' }}>
+                    <RefreshCw className="spinner" size={32} style={{ animation: 'spin 1.5s linear infinite' }} />
+                    <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>AI Biometric Verification in Progress...</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Verification Error Alert */}
+              {demoVerificationError && (
+                <div style={{ 
+                  background: 'rgba(239, 68, 68, 0.15)', 
+                  border: '1px solid rgba(239, 68, 68, 0.4)', 
+                  color: '#fca5a5', 
+                  borderRadius: '6px', 
+                  padding: '0.7rem 0.9rem', 
+                  fontSize: '0.85rem', 
+                  marginBottom: '1rem',
+                  textAlign: 'left',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertTriangle size={16} />
+                  <span>{demoVerificationError}</span>
+                </div>
+              )}
+
+              {/* Verification Success Alert */}
+              {demoVerificationSuccess && !demoVerificationError && (
+                <div style={{ 
+                  background: 'rgba(16, 185, 129, 0.15)', 
+                  border: '1px solid rgba(16, 185, 129, 0.4)', 
+                  color: '#6ee7b7', 
+                  borderRadius: '6px', 
+                  padding: '0.7rem 0.9rem', 
+                  fontSize: '0.85rem', 
+                  marginBottom: '1rem',
+                  textAlign: 'left',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <CheckCircle2 size={16} />
+                  <span>{demoVerificationSuccess}</span>
+                </div>
+              )}
+
+              {/* Photo capture button */}
+              <motion.button 
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className="btn btn-primary" 
+                onClick={handleCaptureDemoPhoto} 
+                disabled={cameraStatus !== 'Ready' || verifyingDemoPhoto || demoPhotos.length >= 5} 
+                style={{ width: '100%', padding: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '0.95rem' }}
+              >
+                {verifyingDemoPhoto ? (
+                  <>
+                    <RefreshCw className="spinner" size={16} style={{ animation: 'spin 1.5s linear infinite' }} />
+                    <span>Verifying Single Person...</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={18} />
+                    <span>Capture &amp; Verify Baseline Photo #{demoPhotos.length + 1}</span>
+                  </>
+                )}
+              </motion.button>
+
+              {/* Thumbnails of captured photos */}
+              {demoPhotos.length > 0 && (
+                <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'center', marginTop: '1.25rem' }}>
+                  {demoPhotos.map((ph, idx) => (
+                    <div key={idx} style={{ position: 'relative', width: '64px', height: '48px', border: '2px solid var(--color-success)', borderRadius: '6px', overflow: 'hidden', boxShadow: '0 0 10px rgba(16, 185, 129, 0.3)' }}>
+                      <img src={ph} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '0.65rem', background: 'rgba(0,0,0,0.8)', color: '#34d399', borderRadius: '3px', padding: '0 3px', fontWeight: 700 }}>
+                        ✓ #{idx + 1}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          )}
+
+          {/* STEP 3: LIVENESS CHALLENGE */}
+          {proctoringState === 'LIVENESS_CHALLENGE' && (
+            <motion.div 
+              key="LIVENESS_CHALLENGE"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '560px', width: '100%', textAlign: 'center', padding: '2rem' }}
+            >
+              <div style={{ 
+                width: '60px', 
+                height: '60px', 
+                borderRadius: '50%', 
+                background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(168, 85, 247, 0.15) 100%)', 
+                border: '2px solid var(--color-primary)', 
+                boxShadow: '0 0 20px rgba(99, 102, 241, 0.3)',
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                margin: '0 auto 1.25rem' 
+              }}>
+                <Eye size={32} style={{ color: 'var(--color-primary)' }} />
+              </div>
+
+              <h3 style={{ marginBottom: '0.4rem', fontSize: '1.4rem', fontWeight: 800, color: 'white' }}>
+                Candidate Anti-Spoofing &amp; Liveness
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '1.25rem', lineHeight: '1.5' }}>
+                To prevent static photo spoofing and proxy attendance, please complete the physical liveness challenge below.
+              </p>
+
+              {/* Webcam video feed with Reticle */}
+              <div className="hud-reticle-box" style={{ 
+                width: '100%', 
+                height: '250px', 
+                background: '#000', 
+                borderRadius: 'var(--radius-sm)', 
+                position: 'relative', 
+                border: '1px solid rgba(99, 102, 241, 0.4)', 
+                boxShadow: '0 0 20px rgba(99, 102, 241, 0.2)',
+                marginBottom: '1.25rem' 
+              }}>
+                <video 
+                  ref={videoRef} 
+                  autoPlay 
+                  playsInline 
+                  muted 
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                />
+                <span style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', padding: '0.3rem 0.75rem', borderRadius: '20px', fontSize: '0.78rem', color: '#818cf8', display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px solid rgba(129,140,248,0.3)' }}>
+                  <Sparkles size={13} /> FaceMesh 468 Active
                 </span>
               </div>
-            )}
 
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              Waiting for mobile camera pairing connection...
-            </div>
-          </div>
-        )}
+              {/* Action Challenge Cards */}
+              <div style={{ background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: '1.5rem', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(16, 185, 129, 0.08)', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                  <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'var(--color-success)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800 }}>
+                    1
+                  </div>
+                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'white' }}>
+                    Blink your eyes twice naturally (EAR $\le 0.21$)
+                  </span>
+                  <CheckCircle2 size={18} style={{ color: 'var(--color-success)', marginLeft: 'auto' }} />
+                </div>
 
-        {proctoringState === 'READY' && (
-          <div className="glass-card" style={{ maxWidth: '500px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s' }}>
-            <CheckCircle2 size={54} style={{ color: 'var(--color-success)', marginBottom: '1.25rem' }} />
-            <h3 style={{ marginBottom: '0.75rem', fontSize: '1.4rem' }}>✓ Proctoring Ready</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-              Your laptop camera and mobile companion camera are both verified and connected. 
-              The system is ready. Click below to enter the contest workspace.
-            </p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(99, 102, 241, 0.08)', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid rgba(99, 102, 241, 0.3)' }}>
+                  <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'var(--color-primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800 }}>
+                    2
+                  </div>
+                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'white' }}>
+                    Turn head slightly left and right (Yaw $\le 15^\circ$)
+                  </span>
+                  <CheckCircle2 size={18} style={{ color: 'var(--color-primary)', marginLeft: 'auto' }} />
+                </div>
 
-            <button className="btn btn-primary" onClick={handleStartContestAndWorkspace} style={{ width: '100%', padding: '1rem', fontSize: '1.05rem', fontWeight: 700 }}>
-              Start Contest & Enter Workspace
-            </button>
-          </div>
-        )}
-
-        {proctoringState === 'COMPLETED' && (
-          <div className="glass-card" style={{ maxWidth: '540px', width: '100%', textAlign: 'center', animation: 'slideUp 0.4s', padding: '2.5rem 2rem' }}>
-            <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.1)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
-              <CheckCircle2 size={48} style={{ color: 'var(--color-success)' }} />
-            </div>
-
-            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.75rem', color: 'white' }}>
-              Contest Completed
-            </h2>
-            
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-              You have completed and submitted <strong>{contest?.title || 'this contest'}</strong>. Re-entry into the workspace or proctoring session is blocked.
-            </p>
-
-            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
-                <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
-                <span style={{ color: 'var(--color-secondary)', fontWeight: 600 }}>ENDED & ARCHIVED</span>
-              </div>
-            </div>
 
-            <button 
-              className="btn btn-primary" 
-              onClick={() => navigate('/contests')}
-              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600 }}
+              <motion.button 
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className="btn btn-primary" 
+                onClick={handlePassLivenessChallenge}
+                style={{ width: '100%', padding: '0.95rem', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              >
+                <CheckCircle2 size={18} /> Confirm Actions &amp; Complete Verification
+              </motion.button>
+            </motion.div>
+          )}
+
+          {/* STEP 4: WAITING FOR MOBILE */}
+          {proctoringState === 'WAITING_FOR_MOBILE' && (
+            <motion.div 
+              key="WAITING_FOR_MOBILE"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '520px', width: '100%', textAlign: 'center', padding: '2rem' }}
             >
-              Back to Contests List
-            </button>
-          </div>
-        )}
+              <div style={{ 
+                width: '60px', 
+                height: '60px', 
+                borderRadius: '50%', 
+                background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.15) 0%, rgba(99, 102, 241, 0.15) 100%)', 
+                border: '2px solid var(--color-accent)', 
+                boxShadow: '0 0 20px rgba(168, 85, 247, 0.25)',
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                margin: '0 auto 1.25rem' 
+              }}>
+                <Smartphone size={32} style={{ color: 'var(--color-accent)' }} />
+              </div>
 
+              <h3 style={{ marginBottom: '0.4rem', fontSize: '1.4rem', fontWeight: 800, color: 'white' }}>
+                Connect Your Secondary Mobile Camera
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+                Scan the secure QR code using your phone's camera browser. No native app installation required.
+              </p>
+
+              {/* Render Pairing QR Code with Glowing Frame */}
+              {qrCodeDataUrl ? (
+                <div style={{ 
+                  background: 'white', 
+                  padding: '1.25rem', 
+                  display: 'inline-block', 
+                  borderRadius: 'var(--radius-md)', 
+                  marginBottom: '1.5rem', 
+                  boxShadow: '0 8px 30px rgba(168, 85, 247, 0.25)',
+                  border: '2px solid rgba(168, 85, 247, 0.5)'
+                }}>
+                  <img src={qrCodeDataUrl} alt="Pairing QR Code" style={{ width: '190px', height: '190px', display: 'block' }} />
+                </div>
+              ) : (
+                <div style={{ height: '190px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <RefreshCw className="spinner" size={32} style={{ animation: 'spin 1.5s linear infinite', color: 'var(--color-accent)' }} />
+                </div>
+              )}
+
+              {/* Tunnel URL override input for local development */}
+              {window.location.hostname === 'localhost' && (
+                <div style={{ marginBottom: '1.5rem', textAlign: 'left', background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.35rem', fontWeight: 600 }}>
+                    Local Development Tunnel Host (DevTunnel):
+                  </label>
+                  <input 
+                    type="text" 
+                    value={tunnelHost} 
+                    onChange={(e) => handleTunnelHostChange(e.target.value)}
+                    placeholder="e.g. https://z7n471dm-3000.inc1.devtunnels.ms"
+                    style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'white', fontSize: '0.8rem' }}
+                  />
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+                    Leave blank to use current origin ({window.location.origin}).
+                  </span>
+                </div>
+              )}
+
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                gap: '8px', 
+                fontSize: '0.85rem', 
+                color: 'var(--text-secondary)',
+                background: 'rgba(255,255,255,0.02)',
+                padding: '0.6rem 1rem',
+                borderRadius: '20px',
+                border: '1px solid var(--border-color)',
+                width: 'fit-content',
+                margin: '0 auto'
+              }}>
+                <span className="status-dot status-dot-amber" />
+                <span>Waiting for mobile device handshake...</span>
+              </div>
+            </motion.div>
+          )}
+
+          {/* STEP 5: READY */}
+          {proctoringState === 'READY' && (
+            <motion.div 
+              key="READY"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '520px', width: '100%', textAlign: 'center', padding: '2.5rem 2rem' }}
+            >
+              <div style={{ 
+                width: '72px', 
+                height: '72px', 
+                borderRadius: '50%', 
+                background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(6, 182, 212, 0.2) 100%)', 
+                border: '2px solid var(--color-success)', 
+                boxShadow: '0 0 25px rgba(16, 185, 129, 0.35)',
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                margin: '0 auto 1.5rem' 
+              }}>
+                <CheckCircle2 size={42} style={{ color: 'var(--color-success)' }} />
+              </div>
+
+              <h3 style={{ marginBottom: '0.5rem', fontSize: '1.5rem', fontWeight: 800, color: 'white' }}>
+                Dual-Camera Proctoring Ready
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+                Both your laptop webcam and secondary mobile camera are verified and connected. Click below to launch your exam workspace in Fullscreen mode.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '2rem', textAlign: 'left' }}>
+                <div style={{ background: 'rgba(6, 182, 212, 0.08)', padding: '0.75rem', borderRadius: '6px', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Front Camera</div>
+                  <strong style={{ color: 'var(--color-cyan)', fontSize: '0.88rem' }}>✓ Calibrated (60°)</strong>
+                </div>
+                <div style={{ background: 'rgba(16, 185, 129, 0.08)', padding: '0.75rem', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Side Mobile Camera</div>
+                  <strong style={{ color: 'var(--color-success)', fontSize: '0.88rem' }}>✓ Paired (90°)</strong>
+                </div>
+              </div>
+
+              <motion.button 
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className="btn btn-primary" 
+                onClick={handleStartContestAndWorkspace} 
+                style={{ width: '100%', padding: '1rem', fontSize: '1.05rem', fontWeight: 700 }}
+              >
+                ▶ Start Contest &amp; Enter Fullscreen Workspace
+              </motion.button>
+            </motion.div>
+          )}
+
+          {/* STEP 6: COMPLETED */}
+          {proctoringState === 'COMPLETED' && (
+            <motion.div 
+              key="COMPLETED"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.35 }}
+              className="glass-card" 
+              style={{ maxWidth: '540px', width: '100%', textAlign: 'center', padding: '2.5rem 2rem' }}
+            >
+              <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(74, 222, 128, 0.1)', border: '2px solid var(--color-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
+                <CheckCircle2 size={48} style={{ color: 'var(--color-success)' }} />
+              </div>
+
+              <h2 style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: '0.75rem', color: 'white' }}>
+                Contest Completed &amp; Submitted
+              </h2>
+              
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+                You have submitted <strong>{contest?.title || 'this contest'}</strong>. Your code submissions and proctoring audit log are securely archived.
+              </p>
+
+              <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', padding: '1rem 1.25rem', marginBottom: '2rem', textAlign: 'left' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
+                  <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>COMPLETED</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Proctoring Session:</span>
+                  <span style={{ color: 'var(--color-accent)', fontWeight: 600 }}>FINALIZED &amp; ARCHIVED</span>
+                </div>
+              </div>
+
+              <motion.button 
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className="btn btn-primary" 
+                onClick={() => navigate('/contests')}
+                style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 600 }}
+              >
+                Back to Contests List
+              </motion.button>
+            </motion.div>
+          )}
+
+        </AnimatePresence>
       </div>
     </div>
   );

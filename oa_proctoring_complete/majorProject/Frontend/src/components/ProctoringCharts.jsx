@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -14,6 +14,7 @@ import {
 } from 'chart.js';
 import { Line, Doughnut, Bar, Scatter, Pie } from 'react-chartjs-2';
 import { BarChart3, RefreshCw, TrendingUp, PieChart, Activity, Zap, AlertTriangle } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import api from '../utils/api';
 
 // Register Chart.js components
@@ -30,12 +31,10 @@ ChartJS.register(
   Filler
 );
 
-// Global defaults for crisp high-contrast dark theme readability
 ChartJS.defaults.color = '#ffffff';
 ChartJS.defaults.borderColor = 'rgba(255, 255, 255, 0.08)';
 ChartJS.defaults.font.family = 'Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
-// ===== Shared Chart Theme =====
 const CHART_COLORS = {
   primary: '#6366f1',
   primaryLight: 'rgba(99, 102, 241, 0.3)',
@@ -96,14 +95,13 @@ const DARK_THEME_DEFAULTS = {
   }
 };
 
-// ===== Styles =====
 const chartCardStyle = {
   background: 'rgba(18, 18, 30, 0.75)',
   backdropFilter: 'blur(16px)',
   border: '1px solid rgba(255, 255, 255, 0.05)',
   borderRadius: '12px',
   padding: '1.5rem',
-  transition: 'all 0.3s ease',
+  boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.36)',
 };
 
 const chartContainerStyle = {
@@ -126,6 +124,27 @@ const chartSubtitleStyle = {
   fontSize: '0.78rem',
   color: '#9aa0b9',
   marginBottom: '1rem',
+};
+
+// Fixed Motion Props - Forces animation on mount regardless of parent state
+const cardMotionProps = {
+  initial: "hidden",
+  animate: "visible",
+  variants: {
+    hidden: { opacity: 0, y: 24, scale: 0.98 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      scale: 1,
+      transition: { type: 'spring', stiffness: 260, damping: 20 },
+    },
+  },
+  whileHover: {
+    y: -4,
+    borderColor: 'rgba(99, 102, 241, 0.35)',
+    boxShadow: '0 12px 36px 0 rgba(99, 102, 241, 0.15)',
+    transition: { duration: 0.25, ease: 'easeOut' },
+  },
 };
 
 // ============================================================
@@ -209,7 +228,7 @@ function RiskTimelineChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <TrendingUp size={18} style={{ color: CHART_COLORS.danger }} />
         Risk Score Over Time
@@ -220,7 +239,7 @@ function RiskTimelineChart({ data }) {
       <div style={chartContainerStyle}>
         <Line data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -241,11 +260,11 @@ function ViolationBreakdownChart({ data }) {
     CHART_COLORS.warning,
     CHART_COLORS.pink,
     CHART_COLORS.accent,
-    '#f97316', // orange
-    '#14b8a6', // teal
-    '#8b5cf6', // violet
-    '#f43f5e', // rose
-    '#eab308', // yellow
+    '#f97316',
+    '#14b8a6',
+    '#8b5cf6',
+    '#f43f5e',
+    '#eab308',
     CHART_COLORS.cyan,
   ];
 
@@ -314,7 +333,7 @@ function ViolationBreakdownChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <PieChart size={18} style={{ color: CHART_COLORS.warning }} />
         Violation Category Breakdown
@@ -326,22 +345,16 @@ function ViolationBreakdownChart({ data }) {
         <Doughnut data={chartData} options={options} />
       </div>
 
-      {/* High-visibility category breakdown summary pills */}
-      <div style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: '0.5rem',
-        marginTop: '1.25rem',
-        paddingTop: '1rem',
-        borderTop: '1px solid rgba(255, 255, 255, 0.08)'
-      }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
         {allLabels.map((lbl, i) => {
           const val = allValues[i];
           const pct = totalFrames > 0 ? ((val / totalFrames) * 100).toFixed(1) : '0';
           const isClean = lbl === 'Clean Frames';
           return (
-            <div
+            <motion.div
               key={lbl}
+              whileHover={{ scale: 1.05, y: -2 }}
+              whileTap={{ scale: 0.96 }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -351,32 +364,19 @@ function ViolationBreakdownChart({ data }) {
                 border: `1px solid ${borderColors[i]}`,
                 borderRadius: '8px',
                 fontSize: '0.82rem',
+                cursor: 'pointer'
               }}
             >
-              <span style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '50%',
-                backgroundColor: borderColors[i],
-                display: 'inline-block',
-                boxShadow: `0 0 6px ${borderColors[i]}`
-              }} />
+              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: borderColors[i], display: 'inline-block', boxShadow: `0 0 6px ${borderColors[i]}` }} />
               <span style={{ color: '#ffffff', fontWeight: 600 }}>{lbl}</span>
-              <span style={{
-                background: 'rgba(0, 0, 0, 0.4)',
-                color: isClean ? '#6ee7b7' : '#fca5a5',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                fontWeight: 700,
-                fontSize: '0.8rem'
-              }}>
+              <span style={{ background: 'rgba(0, 0, 0, 0.4)', color: isClean ? '#6ee7b7' : '#fca5a5', padding: '2px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem' }}>
                 {val} ({pct}%)
               </span>
-            </div>
+            </motion.div>
           );
         })}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -449,7 +449,7 @@ function DeviceStatsChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <BarChart3 size={18} style={{ color: CHART_COLORS.primary }} />
         Device Analysis Comparison
@@ -460,7 +460,7 @@ function DeviceStatsChart({ data }) {
       <div style={chartContainerStyle}>
         <Bar data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -471,7 +471,7 @@ function DeviceStatsChart({ data }) {
 function AllStudentsRiskChart({ data }) {
   if (!data || !data.students || data.students.length === 0) return null;
 
-  const students = data.students.slice(0, 30); // Limit to top 30
+  const students = data.students.slice(0, 30);
 
   const chartData = {
     labels: students.map(s => s.username),
@@ -536,7 +536,7 @@ function AllStudentsRiskChart({ data }) {
   const dynamicHeight = Math.max(320, students.length * 32);
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <Activity size={18} style={{ color: CHART_COLORS.accent }} />
         All Students — Risk Score Comparison
@@ -547,7 +547,7 @@ function AllStudentsRiskChart({ data }) {
       <div style={{ ...chartContainerStyle, height: `${dynamicHeight}px` }}>
         <Bar data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -598,7 +598,7 @@ function IntegrityStageChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <PieChart size={18} style={{ color: CHART_COLORS.success }} />
         Integrity Stage Distribution
@@ -609,7 +609,7 @@ function IntegrityStageChart({ data }) {
       <div style={{ ...chartContainerStyle, height: '300px' }}>
         <Pie data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -667,7 +667,7 @@ function ScoreVsRiskScatterChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <Zap size={18} style={{ color: CHART_COLORS.cyan }} />
         Contest Score vs Risk Score
@@ -678,7 +678,7 @@ function ScoreVsRiskScatterChart({ data }) {
       <div style={chartContainerStyle}>
         <Scatter data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -731,7 +731,7 @@ function RiskHistogramChart({ data }) {
   };
 
   return (
-    <div style={chartCardStyle}>
+    <motion.div {...cardMotionProps} style={chartCardStyle}>
       <div style={chartTitleStyle}>
         <BarChart3 size={18} style={{ color: CHART_COLORS.warning }} />
         Risk Score Distribution
@@ -742,7 +742,7 @@ function RiskHistogramChart({ data }) {
       <div style={chartContainerStyle}>
         <Bar data={chartData} options={options} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -750,13 +750,9 @@ function RiskHistogramChart({ data }) {
 //  Main Exported Components
 // ============================================================
 
-/**
- * Individual Student Analytics — shown inside AdminProctoringDetails
- */
 export function IndividualAnalytics({ sessionId }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -788,10 +784,12 @@ export function IndividualAnalytics({ sessionId }) {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '2rem', color: '#9aa0b9' }}>
-        <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite', marginRight: '0.5rem' }} />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '2rem', color: '#9aa0b9' }}>
+        <motion.div animate={{ rotate: 360 }} transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }} style={{ display: 'inline-flex', marginRight: '0.5rem' }}>
+          <RefreshCw size={16} />
+        </motion.div>
         Loading analytics data...
-      </div>
+      </motion.div>
     );
   }
 
@@ -799,32 +797,17 @@ export function IndividualAnalytics({ sessionId }) {
   const violationBreakdown = getSnapshotData('VIOLATION_BREAKDOWN');
   const deviceStats = getSnapshotData('DEVICE_STATS');
 
-  const hasData = riskTimeline || violationBreakdown || deviceStats;
-
-  if (!hasData) {
+  if (!riskTimeline && !violationBreakdown && !deviceStats) {
     return (
-      <div style={{
-        ...chartCardStyle,
-        textAlign: 'center',
-        padding: '2rem',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '1rem'
-      }}>
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ ...chartCardStyle, textAlign: 'center', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
         <AlertTriangle size={24} style={{ color: '#f59e0b' }} />
-        <div style={{ color: '#9aa0b9', fontSize: '0.9rem' }}>
-          {error || 'No analytics data available for this session.'}
-        </div>
-        <div style={{ fontSize: '0.8rem', color: '#9aa0b9' }}>
-          Go back and click <strong>"🔄 Generate Analytics"</strong> on the contest dashboard to process all sessions.
-        </div>
-      </div>
+        <div style={{ color: '#9aa0b9', fontSize: '0.9rem' }}>{error || 'No analytics data available for this session.'}</div>
+      </motion.div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', animation: 'fadeIn 0.4s ease-out' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {riskTimeline && <RiskTimelineChart data={riskTimeline} />}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
         {violationBreakdown && <ViolationBreakdownChart data={violationBreakdown} />}
@@ -834,9 +817,6 @@ export function IndividualAnalytics({ sessionId }) {
   );
 }
 
-/**
- * Contest Overview Analytics — shown inside AdminProctoringDashboard
- */
 export function ContestAnalytics({ contestId }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -873,30 +853,21 @@ export function ContestAnalytics({ contestId }) {
     }
   };
 
-  const getOverviewData = () => {
+  const overviewData = (() => {
     const snap = snapshots.find(s => s.snapshotType === 'CONTEST_OVERVIEW');
-    if (!snap || !snap.snapshotData) return null;
-    try {
-      return JSON.parse(snap.snapshotData);
-    } catch (e) {
-      return null;
-    }
-  };
-
-  const overviewData = getOverviewData();
+    return snap?.snapshotData ? JSON.parse(snap.snapshotData) : null;
+  })();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.4s ease-out' }}>
-      {/* Header with Generate/Refresh Button */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: '1rem 1.5rem',
-        background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(168, 85, 247, 0.05) 100%)',
-        border: '1px solid rgba(99, 102, 241, 0.2)',
-        borderRadius: '12px',
-      }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <motion.div
+        {...cardMotionProps}
+        style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          padding: '1rem 1.5rem', background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(168, 85, 247, 0.08) 100%)',
+          border: '1px solid rgba(99, 102, 241, 0.25)', borderRadius: '12px', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.2)'
+        }}
+      >
         <div>
           <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#f5f5f7', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <BarChart3 size={20} style={{ color: '#6366f1' }} />
@@ -906,94 +877,78 @@ export function ContestAnalytics({ contestId }) {
             Interactive graphs showing risk distributions, score correlations, and integrity analysis
           </div>
         </div>
-        <button
-          className="btn btn-primary"
-          onClick={generateAnalytics}
-          disabled={generating}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '0.5rem 1rem',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-          }}
+        <motion.button
+          className="btn btn-primary" onClick={generateAnalytics} disabled={generating}
+          whileHover={{ scale: 1.04, filter: 'brightness(1.1)' }} whileTap={{ scale: 0.96 }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0.5rem 1rem', fontSize: '0.85rem', fontWeight: 600, cursor: generating ? 'not-allowed' : 'pointer' }}
         >
-          <RefreshCw size={14} style={generating ? { animation: 'spin 1.5s linear infinite' } : {}} />
+          <motion.div animate={generating ? { rotate: 360 } : { rotate: 0 }} transition={generating ? { duration: 1, repeat: Infinity, ease: 'linear' } : {}} style={{ display: 'inline-flex' }}>
+            <RefreshCw size={14} />
+          </motion.div>
           {generating ? 'Generating...' : (snapshots.length > 0 ? '🔄 Refresh Analytics' : '⚡ Generate Analytics')}
-        </button>
-      </div>
+        </motion.button>
+      </motion.div>
 
-      {error && (
-        <div style={{ color: '#ef4444', fontSize: '0.85rem', textAlign: 'center', padding: '0.5rem' }}>
-          {error}
-        </div>
-      )}
+      <AnimatePresence>
+        {error && (
+          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} style={{ color: '#ef4444', fontSize: '0.85rem', textAlign: 'center', padding: '0.5rem' }}>
+            {error}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {loading && !overviewData && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '3rem', color: '#9aa0b9' }}>
-          <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite', marginRight: '0.5rem' }} />
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '3rem', color: '#9aa0b9' }}>
+          <motion.div animate={{ rotate: 360 }} transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }} style={{ display: 'inline-flex', marginRight: '0.5rem' }}>
+            <RefreshCw size={16} />
+          </motion.div>
           Loading analytics...
-        </div>
+        </motion.div>
       )}
 
       {!loading && !overviewData && !error && (
-        <div style={{
-          ...chartCardStyle,
-          textAlign: 'center',
-          padding: '3rem',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '1rem'
-        }}>
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ ...chartCardStyle, textAlign: 'center', padding: '3rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
           <BarChart3 size={48} style={{ color: 'rgba(99, 102, 241, 0.4)' }} />
           <div style={{ color: '#f5f5f7', fontSize: '1.1rem', fontWeight: 600 }}>No Analytics Generated Yet</div>
           <div style={{ color: '#9aa0b9', fontSize: '0.85rem', maxWidth: '400px' }}>
             Click <strong>"⚡ Generate Analytics"</strong> above to process proctoring data and create interactive charts.
           </div>
-        </div>
+        </motion.div>
       )}
 
       {overviewData && (
         <>
-          {/* Summary Stats Bar */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: '1rem',
-          }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem' }}>
             {[
               { label: 'Total Students', value: overviewData.totalStudents, color: CHART_COLORS.primary, icon: '👥' },
               { label: 'Average Risk', value: `${overviewData.avgRisk}%`, color: CHART_COLORS.warning, icon: '📊' },
               { label: 'Max Risk', value: `${overviewData.maxRisk}%`, color: CHART_COLORS.danger, icon: '🔴' },
               { label: 'Min Risk', value: `${overviewData.minRisk}%`, color: CHART_COLORS.success, icon: '🟢' },
             ].map((stat, i) => (
-              <div key={i} style={{
-                ...chartCardStyle,
-                padding: '1rem 1.25rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-              }}>
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.1, type: 'spring', stiffness: 260, damping: 20 }}
+                whileHover={{ y: -5, scale: 1.02, boxShadow: `0 8px 24px ${stat.color}33`, borderColor: `${stat.color}80` }}
+                style={{ ...chartCardStyle, padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'default' }}
+              >
                 <div style={{ fontSize: '1.5rem' }}>{stat.icon}</div>
                 <div>
                   <div style={{ fontSize: '0.75rem', color: '#9aa0b9', fontWeight: 500 }}>{stat.label}</div>
                   <div style={{ fontSize: '1.4rem', fontWeight: 800, color: stat.color }}>{stat.value}</div>
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
 
-          {/* Row 1: Risk Bar + Integrity Pie */}
           <AllStudentsRiskChart data={overviewData} />
-
+          
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
             <IntegrityStageChart data={overviewData} />
             <RiskHistogramChart data={overviewData} />
           </div>
 
-          {/* Row 3: Scatter */}
           <ScoreVsRiskScatterChart data={overviewData} />
         </>
       )}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { LogIn, Key, User } from 'lucide-react';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -20,13 +21,16 @@ export default function Login() {
       localStorage.setItem('user', JSON.stringify(res.data.user));
       window.dispatchEvent(new Event('auth-change'));
       
+      toast.success(`Welcome back, ${res.data.user?.username || username}!`);
       if (res.data.user.role === 'ADMIN') {
         navigate('/admin');
       } else {
         navigate('/contests');
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid username or password');
+      const msg = err.response?.data?.message || 'Invalid username or password';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

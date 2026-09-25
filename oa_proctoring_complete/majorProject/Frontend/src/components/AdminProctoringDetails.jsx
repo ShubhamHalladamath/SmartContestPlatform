@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star, BarChart3 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import api from '../utils/api';
 import { IndividualAnalytics } from './ProctoringCharts';
+import { toast } from '../context/ToastContext';
 
 const DEVICE_LABELS = {
   LAPTOP: { label: 'Laptop Camera', icon: Monitor, color: 'var(--color-primary)' },
@@ -24,7 +27,11 @@ const analysisCellStyle = {
   verticalAlign: 'top',
 };
 
-export default function AdminProctoringDetails({ sessionId, onBack }) {
+export default function AdminProctoringDetails({ sessionId: propSessionId, onBack: propOnBack }) {
+  const navigate = useNavigate();
+  const params = useParams();
+  const sessionId = propSessionId || params.sessionId;
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
@@ -36,15 +43,33 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
 
+  const handleBack = () => {
+    if (propOnBack) {
+      propOnBack();
+    } else if (params.contestId) {
+      navigate(`/admin/proctoring/${params.contestId}`);
+    } else if (detail?.contestId) {
+      navigate(`/admin/proctoring/${detail.contestId}`);
+    } else {
+      navigate('/admin/proctoring');
+    }
+  };
+
   useEffect(() => {
-    fetchSessionDetails();
+    if (sessionId) {
+      fetchSessionDetails();
+    }
   }, [sessionId]);
 
   const fetchSessionDetails = async (silent = false) => {
     try {
       if (silent) setRefreshing(true); else setLoading(true);
       const res = await api.get(`/api/proctoring/admin/session/${sessionId}`);
-      setDetail(res.data);
+      const data = res.data;
+      if (data && Array.isArray(data.events)) {
+        data.events = [...data.events].sort((a, b) => new Date(b.eventTime || 0) - new Date(a.eventTime || 0));
+      }
+      setDetail(data);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch proctoring details');
     } finally {
@@ -58,8 +83,11 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
       setRetrying(true);
       await api.post(`/api/proctoring/admin/session/${sessionId}/analysis/retry`);
       await fetchSessionDetails(true);
+      toast.success('AI re-analysis completed and candidate timeline updated!');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to retry image analysis');
+      const msg = err.response?.data?.message || 'Failed to retry image analysis';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setRetrying(false);
     }
@@ -203,7 +231,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
     return (
       <div className="glass-card" style={{ padding: '2rem', textAlign: 'center' }}>
         <div style={{ color: 'var(--color-danger)', marginBottom: '1rem' }}>{error}</div>
-        <button className="btn btn-secondary" onClick={onBack}><ArrowLeft size={14} /> Back</button>
+        <button className="btn btn-secondary" onClick={handleBack}><ArrowLeft size={14} /> Back</button>
       </div>
     );
   }
@@ -214,46 +242,56 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
   const riskColor = RISK_LEVEL_COLORS[detail.aiStatus] || 'var(--text-secondary)';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
+    <motion.div 
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+    >
 
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+      <div className="glass-card" style={{ padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderRadius: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <button className="btn btn-secondary" onClick={onBack} style={{ padding: '0.4rem 0.75rem' }}>
-            <ArrowLeft size={16} /> Back
+          <button className="btn btn-secondary" onClick={handleBack} style={{ padding: '0.45rem 0.85rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
+            <ArrowLeft size={16} /> Back to Rankings
           </button>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 700, margin: 0 }}>Proctoring Audit: {detail.studentUsername}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'white', letterSpacing: '-0.01em' }}>
+                Audit Feed: {detail.studentUsername}
+              </h3>
               {detail.compositeRank && (
-                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', fontWeight: 800, fontSize: '0.8rem' }}>
+                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)', fontWeight: 800, fontSize: '0.8rem', padding: '0.2rem 0.6rem', borderRadius: '12px' }}>
                   Rank #{detail.compositeRank} Composite
                 </span>
               )}
               {detail.integrityStage && (
                 <span className="badge" style={{
-                  background: detail.integrityStage === 'VERIFIED' ? 'rgba(16, 185, 129, 0.15)' : detail.integrityStage === 'UNDER_REVIEW' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  background: detail.integrityStage === 'VERIFIED' ? 'rgba(16, 185, 129, 0.18)' : detail.integrityStage === 'UNDER_REVIEW' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(239, 68, 68, 0.18)',
                   color: detail.integrityStage === 'VERIFIED' ? '#34d399' : detail.integrityStage === 'UNDER_REVIEW' ? '#fbbf24' : '#f87171',
-                  fontWeight: 700,
-                  fontSize: '0.8rem'
+                  border: `1px solid ${detail.integrityStage === 'VERIFIED' ? '#10b981' : detail.integrityStage === 'UNDER_REVIEW' ? '#f59e0b' : '#ef4444'}`,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '12px'
                 }}>
                   {detail.integrityStage === 'VERIFIED' ? '🟢 Stage 1: Verified' : detail.integrityStage === 'UNDER_REVIEW' ? '🟡 Stage 2: Under Review' : '🔴 Stage 3: High Risk'}
                 </span>
               )}
             </div>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Contest: {detail.contestTitle}</span>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Contest: <strong>{detail.contestTitle}</strong></span>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button className="btn btn-secondary" onClick={retryIncompleteAnalyses} disabled={retrying} style={{ padding: '0.4rem 0.75rem' }}>
-            <RefreshCw size={14} style={retrying ? { animation: 'spin 1.5s linear infinite' } : {}} />
-            {retrying ? 'Retrying...' : 'Retry incomplete'}
+          <button className="btn btn-secondary" onClick={retryIncompleteAnalyses} disabled={retrying} style={{ padding: '0.45rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <RefreshCw size={13} style={retrying ? { animation: 'spin 1.5s linear infinite' } : {}} />
+            {retrying ? 'Retrying...' : 'Retry Incomplete'}
           </button>
-          <button className="btn btn-secondary" onClick={() => fetchSessionDetails(true)} style={{ padding: '0.4rem 0.75rem' }}>
-            <RefreshCw size={14} style={refreshing ? { animation: 'spin 1.5s linear infinite' } : {}} /> Refresh
+          <button className="btn btn-secondary" onClick={() => fetchSessionDetails(true)} style={{ padding: '0.45rem 0.85rem', borderRadius: '8px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <RefreshCw size={13} style={refreshing ? { animation: 'spin 1.5s linear infinite' } : {}} /> Refresh
           </button>
-          <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', color: getStatusColor(detail.status), fontWeight: 700 }}>
+          <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', color: getStatusColor(detail.status), fontWeight: 800, padding: '0.35rem 0.75rem', borderRadius: '8px', fontSize: '0.82rem' }}>
             {detail.status}
           </span>
         </div>
@@ -263,37 +301,47 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
         
         {/* Contest Score Card */}
-        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <motion.div 
+          className="glass-card" 
+          whileHover={{ y: -3 }}
+          transition={{ duration: 0.2 }}
+          style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', borderRadius: '12px', border: '1px solid rgba(6, 182, 212, 0.3)', background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.08) 0%, rgba(13, 16, 26, 0.8) 100%)' }}
+        >
           <div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Trophy size={14} style={{ color: 'var(--color-primary)' }} /> Raw Contest Score
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+              <Trophy size={15} style={{ color: 'var(--color-primary)' }} /> RAW CONTEST SCORE
             </div>
-            <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--color-primary)', lineHeight: 1 }}>
-              {detail.contestScore ?? 0} <span style={{ fontSize: '1rem', fontWeight: 600 }}>pts</span>
+            <div style={{ fontSize: '2.2rem', fontWeight: 900, color: 'var(--color-primary)', lineHeight: 1 }}>
+              {detail.contestScore ?? 0} <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-secondary)' }}>pts</span>
             </div>
           </div>
-          <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            <strong>{detail.problemsSolved ?? 0}</strong> solved • Contest Rank <strong>#{detail.contestRank ?? '-'}</strong>
+          <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--text-secondary)', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '0.65rem' }}>
+            <strong style={{ color: 'white' }}>{detail.problemsSolved ?? 0}</strong> solved • Contest Rank <strong style={{ color: 'white' }}>#{detail.contestRank ?? '-'}</strong>
           </div>
-        </div>
+        </motion.div>
 
         {/* Risk Score Card */}
-        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', border: `1px solid ${riskColor}` }}>
+        <motion.div 
+          className="glass-card" 
+          whileHover={{ y: -3 }}
+          transition={{ duration: 0.2 }}
+          style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', border: `1px solid ${riskColor}`, borderRadius: '12px', background: `linear-gradient(135deg, ${riskColor}12 0%, rgba(13, 16, 26, 0.8) 100%)`, boxShadow: `0 0 20px ${riskColor}20` }}
+        >
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Proctoring Risk Score</span>
-              <span style={{ ...chipStyle(riskColor), fontSize: '0.75rem', padding: '0.15rem 0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>AI PROCTORING RISK</span>
+              <span style={{ ...chipStyle(riskColor), fontSize: '0.72rem', padding: '0.15rem 0.5rem', borderRadius: '12px' }}>
                 {(detail.aiStatus || 'PENDING').replace('_', ' ')}
               </span>
             </div>
-            <div style={{ fontSize: '2rem', fontWeight: 800, color: riskColor, lineHeight: 1 }}>
-              {Math.round(detail.finalRiskScore ?? 0)}%
+            <div style={{ fontSize: '2.2rem', fontWeight: 900, color: riskColor, lineHeight: 1 }}>
+              {Math.round(detail.finalRiskScore ?? 0)}
             </div>
           </div>
-          <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Calculated from {detail.photoCount ?? 0} images + browser flags
+          <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--text-secondary)', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '0.65rem' }}>
+            Audited from <strong style={{ color: 'white' }}>{detail.photoCount ?? 0}</strong> frames + telemetry flags
           </div>
-        </div>
+        </motion.div>
 
         {/* Effective / Verified Score Card */}
         {(() => {
@@ -321,105 +369,124 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
           const penalty = (detail.contestScore || 0) - effectiveScore;
 
           return (
-            <div className="glass-card" style={{ 
-              padding: '1.25rem', 
-              display: 'flex', 
-              flexDirection: 'column', 
-              justifyContent: 'space-between',
-              background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(20, 24, 39, 0.6) 100%)',
-              border: '1px solid rgba(168, 85, 247, 0.3)'
-            }}>
+            <motion.div 
+              className="glass-card" 
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2 }}
+              style={{ 
+                padding: '1.35rem', 
+                display: 'flex', 
+                flexDirection: 'column', 
+                justifyContent: 'space-between',
+                background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(13, 16, 26, 0.8) 100%)',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                borderRadius: '12px'
+              }}
+            >
               <div>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <ShieldCheck size={14} style={{ color: 'var(--color-accent)' }} /> Effective Verified Score
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                  <ShieldCheck size={15} style={{ color: '#34d399' }} /> EFFECTIVE VERIFIED SCORE
                 </div>
-                <div style={{ fontSize: '2rem', fontWeight: 800, color: '#34d399', lineHeight: 1 }}>
-                  {effectiveScore} <span style={{ fontSize: '1rem', fontWeight: 600 }}>pts</span>
+                <div style={{ fontSize: '2.2rem', fontWeight: 900, color: '#34d399', lineHeight: 1 }}>
+                  {effectiveScore} <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-secondary)' }}>pts</span>
                 </div>
               </div>
-              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: penalty > 0 ? 'var(--color-danger)' : '#34d399', fontWeight: 600 }}>
+              <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: penalty > 0 ? 'var(--color-danger)' : '#34d399', fontWeight: 700, borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '0.65rem' }}>
                 {penalty > 0 
-                  ? `-${Math.round(penalty * 10) / 10} pts risk deduction`
+                  ? `-${Math.round(penalty * 10) / 10} pts integrity deduction`
                   : '✓ 100% Full Integrity (0 pts penalty)'}
               </div>
-            </div>
+            </motion.div>
           );
         })()}
 
       </div>
 
       {/* Photo Quota & Duration Integrity Audit */}
-      <div className="glass-card" style={{ 
-        padding: '1.25rem 1.5rem',
-        border: (detail.missingPhotoPenalty || 0) > 0 ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.3)',
-        background: (detail.missingPhotoPenalty || 0) > 0 
-          ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.06) 0%, rgba(20, 24, 39, 0.6) 100%)'
-          : 'linear-gradient(135deg, rgba(16, 185, 129, 0.06) 0%, rgba(20, 24, 39, 0.6) 100%)'
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+      <motion.div 
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1, duration: 0.3 }}
+        className="glass-card" 
+        style={{ 
+          padding: '1.35rem 1.5rem',
+          borderRadius: '12px',
+          border: (detail.missingPhotoPenalty || 0) > 0 ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid rgba(16, 185, 129, 0.35)',
+          background: (detail.missingPhotoPenalty || 0) > 0 
+            ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(13, 16, 26, 0.8) 100%)'
+            : 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(13, 16, 26, 0.8) 100%)',
+          boxShadow: (detail.missingPhotoPenalty || 0) > 0 ? '0 0 20px rgba(239, 68, 68, 0.15)' : 'none'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Monitor size={18} style={{ color: (detail.missingPhotoPenalty || 0) > 0 ? 'var(--color-danger)' : 'var(--color-success)' }} />
-            <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
-              Photo Quota &amp; Test Duration Audit
+            <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'white' }}>
+              Photo Quota &amp; Test Duration Integrity Audit
             </h4>
           </div>
           {(detail.missingPhotoPenalty || 0) > 0 ? (
-            <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.3)', fontWeight: 700, fontSize: '0.8rem' }}>
+            <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.4)', fontWeight: 800, fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '12px' }}>
               🚨 +{Math.round(detail.missingPhotoPenalty)} Risk Penalty Applied
             </span>
           ) : (
-            <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.3)', fontWeight: 700, fontSize: '0.8rem' }}>
+            <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.4)', fontWeight: 800, fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '12px' }}>
               ✓ 100% Full Quota Satisfied
             </span>
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginTop: '0.75rem' }}>
-          <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Active Duration</div>
-            <strong style={{ fontSize: '1.1rem', color: 'white' }}>{detail.durationMinutes ?? 0} mins</strong>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Based on start to end time</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '0.5rem' }}>
+          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '0.85rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Active Duration</div>
+            <strong style={{ fontSize: '1.3rem', color: 'white', fontWeight: 800 }}>{detail.durationMinutes ?? 0} mins</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px' }}>Based on start to end time</div>
           </div>
 
-          <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Expected Photos (@ 5s interval)</div>
-            <strong style={{ fontSize: '1.1rem', color: 'var(--color-primary)' }}>{detail.expectedPhotoCount ?? 0} total</strong>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '0.85rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Expected Photos (@ 5s)</div>
+            <strong style={{ fontSize: '1.3rem', color: 'var(--color-primary)', fontWeight: 800 }}>{detail.expectedPhotoCount ?? 0} total</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
               {detail.expectedLaptopPhotos ?? 0} laptop + {detail.expectedMobilePhotos ?? 0} mobile
             </div>
           </div>
 
-          <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Received Photos</div>
-            <strong style={{ fontSize: '1.1rem', color: 'white' }}>{detail.photoCount ?? 0} uploads</strong>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '0.85rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Received Photos</div>
+            <strong style={{ fontSize: '1.3rem', color: 'white', fontWeight: 800 }}>{detail.photoCount ?? 0} uploads</strong>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
               {detail.laptopPhotosCount ?? 0} laptop + {detail.mobilePhotosCount ?? 0} mobile
             </div>
           </div>
 
-          <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Quota Coverage Rate</div>
-            <strong style={{ fontSize: '1.1rem', color: (detail.photoCoveragePercentage ?? 100) >= 90 ? '#34d399' : (detail.photoCoveragePercentage ?? 100) >= 70 ? '#fbbf24' : '#f87171' }}>
+          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '0.85rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Quota Coverage Rate</div>
+            <strong style={{ fontSize: '1.3rem', color: (detail.photoCoveragePercentage ?? 100) >= 90 ? '#34d399' : (detail.photoCoveragePercentage ?? 100) >= 70 ? '#fbbf24' : '#f87171', fontWeight: 800 }}>
               {Math.round(detail.photoCoveragePercentage ?? 100)}%
             </strong>
-            <div style={{ fontSize: '0.72rem', color: (detail.missingPhotoPenalty || 0) > 0 ? '#f87171' : '#34d399' }}>
+            <div style={{ fontSize: '0.72rem', color: (detail.missingPhotoPenalty || 0) > 0 ? '#f87171' : '#34d399', marginTop: '2px' }}>
               {(detail.missingPhotoPenalty || 0) > 0 
                 ? `${Math.round(100 - (detail.photoCoveragePercentage ?? 100))}% deficit (+100 risk / 10%)`
-                : 'Zero photo gaps'}
+                : 'Zero photo gaps recorded'}
             </div>
           </div>
         </div>
 
         {/* Progress bar */}
-        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', marginTop: '1rem', overflow: 'hidden' }}>
+        <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '4px', marginTop: '1.25rem', overflow: 'hidden' }}>
           <div style={{ 
             width: `${Math.min(100, Math.max(0, detail.photoCoveragePercentage ?? 100))}%`, 
             height: '100%', 
-            background: (detail.photoCoveragePercentage ?? 100) >= 90 ? 'var(--color-success)' : (detail.photoCoveragePercentage ?? 100) >= 70 ? 'var(--color-warning)' : 'var(--color-danger)',
-            transition: 'width 0.3s ease'
+            background: (detail.photoCoveragePercentage ?? 100) >= 90 
+              ? 'linear-gradient(90deg, #06b6d4, #10b981)' 
+              : (detail.photoCoveragePercentage ?? 100) >= 70 
+                ? 'linear-gradient(90deg, #10b981, #f59e0b)' 
+                : 'linear-gradient(90deg, #f59e0b, #ef4444)',
+            transition: 'width 0.4s ease',
+            borderRadius: '4px'
           }} />
         </div>
-      </div>
+      </motion.div>
 
       {/* Grid Summaries */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: '1.5rem' }}>
@@ -639,18 +706,29 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
       })()}
 
       {/* Per-image analysis grouped by capture second for synchronized review. */}
-      <div className="glass-card" style={{ padding: '1.5rem' }}>
-        <h4 style={{ marginBottom: '0.35rem', fontSize: '1.15rem', fontWeight: 600 }}>Captured Images (highest risk first)</h4>
-          <p style={{ marginBottom: '1.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          Regular camera frames are grouped by capture time so admins can compare laptop and phone views together.
-        </p>
+      <div className="glass-card" style={{ padding: '1.5rem', borderRadius: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <h4 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: 'white', letterSpacing: '-0.01em' }}>
+              Synchronized Multi-Angle Captured Frames
+            </h4>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              Camera frames are grouped by capture timestamp to allow instant side-by-side verification between laptop (60° FOV) and mobile companion (90° room FOV).
+            </span>
+          </div>
+          <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.15)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.3)', fontWeight: 700, fontSize: '0.75rem' }}>
+            Sorted: Highest Risk First
+          </span>
+        </div>
 
         {(!detail.images || detail.images.length === 0) ? (
-          <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem' }}>
-            No images uploaded yet for this session.
+          <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '3rem' }}>
+            <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📷</div>
+            <div style={{ fontWeight: 600, color: 'white' }}>No Images Uploaded Yet</div>
+            <div style={{ fontSize: '0.85rem' }}>Dual camera snapshots will populate here once candidate starts contest.</div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             {Object.values(detail.images.reduce((groups, img) => {
               const timestamp = new Date(img.capturedAt).toISOString().slice(0, 19);
               if (!groups[timestamp]) groups[timestamp] = [];
@@ -660,7 +738,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
               const score = group => Math.max(...group.map(img => img.riskScore ?? -1));
               return score(b) - score(a);
             }).map((group) => (
-              <div key={group[0].capturedAt} style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(group.length, 2)}, minmax(0, 1fr))`, gap: '0.85rem' }}>
+              <div key={group[0].capturedAt} style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(group.length, 2)}, minmax(0, 1fr))`, gap: '1rem' }}>
                 {group.map((img) => {
                   const deviceInfo = DEVICE_LABELS[img.deviceType] || { label: img.deviceType, icon: Monitor, color: 'var(--color-primary)' };
                   const Icon = deviceInfo.icon;
@@ -673,60 +751,83 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
                   const laptopBadgeColor = insights.laptopCount > 1 ? 'var(--color-danger)' : 'var(--color-success)';
 
                   return (
-                    <div key={img.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', background: 'var(--bg-secondary)', border: '1px solid ' + (insights.isDanger ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)'), borderRadius: 'var(--radius-sm)', padding: '1rem', minWidth: 0 }}>
+                    <motion.div 
+                      key={img.id} 
+                      whileHover={{ y: -2 }}
+                      transition={{ duration: 0.2 }}
+                      style={{ 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        gap: '0.85rem', 
+                        background: 'rgba(15, 23, 42, 0.65)', 
+                        border: '1px solid ' + (insights.isDanger ? 'rgba(239, 68, 68, 0.5)' : insights.isWarning ? 'rgba(245, 158, 11, 0.4)' : 'rgba(255, 255, 255, 0.08)'), 
+                        borderRadius: '10px', 
+                        padding: '1.1rem', 
+                        minWidth: 0,
+                        boxShadow: insights.isDanger ? '0 0 15px rgba(239, 68, 68, 0.12)' : 'none',
+                        position: 'relative'
+                      }}
+                    >
                       
                       {/* Top Header Row */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <Icon size={16} style={{ color: deviceInfo.color }} />
-                          <strong style={{ color: 'white', fontSize: '0.95rem' }}>{deviceInfo.label}</strong>
-                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                            {new Date(img.capturedAt).toLocaleTimeString()}
-                          </span>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: '0.65rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <div style={{ width: '28px', height: '28px', borderRadius: '6px', background: `${deviceInfo.color}20`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <Icon size={16} style={{ color: deviceInfo.color }} />
+                          </div>
+                          <div>
+                            <strong style={{ color: 'white', fontSize: '0.92rem' }}>{deviceInfo.label}</strong>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>
+                              {new Date(img.capturedAt).toLocaleTimeString()}
+                            </div>
+                          </div>
                         </div>
                         {renderResultChip(img)}
                       </div>
 
                       {/* Middle: Photo + Key Metric Summary Badges */}
                       <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                        <div style={{ width: '150px', height: '112px', flexShrink: 0, borderRadius: '6px', overflow: 'hidden', background: '#000', border: '1px solid var(--border-color)' }}>
+                        <div style={{ width: '160px', height: '120px', flexShrink: 0, borderRadius: '8px', overflow: 'hidden', background: '#000', border: '1px solid var(--border-color)', position: 'relative' }}>
                           <img
                             src={`${img.fileUrl}?token=${localStorage.getItem('accessToken')}`}
                             alt={deviceInfo.label}
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           />
+                          <div style={{ position: 'absolute', bottom: '4px', right: '4px', background: 'rgba(0,0,0,0.7)', padding: '2px 5px', borderRadius: '4px', fontSize: '0.65rem', color: '#06b6d4', fontFamily: 'JetBrains Mono, monospace' }}>
+                            {img.deviceType}
+                          </div>
                         </div>
 
                         {/* Metric Highlights */}
                         <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', fontSize: '0.78rem' }}>
                             {/* People Count Badge */}
-                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${peopleBadgeColor}15`, border: `1px solid ${peopleBadgeColor}`, color: peopleBadgeColor, fontWeight: 600 }}>
+                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: `${peopleBadgeColor}15`, border: `1px solid ${peopleBadgeColor}`, color: peopleBadgeColor, fontWeight: 700 }}>
                               👤 People: {insights.peopleCount} {insights.peopleCount === 1 ? '(Normal)' : '(Violation)'}
                             </span>
 
                             {/* Electronic Device Count Badge */}
-                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${deviceBadgeColor}15`, border: `1px solid ${deviceBadgeColor}`, color: deviceBadgeColor, fontWeight: 600 }}>
+                            <span style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: `${deviceBadgeColor}15`, border: `1px solid ${deviceBadgeColor}`, color: deviceBadgeColor, fontWeight: 700 }}>
                               📱 Phones: {insights.phoneCount} {insights.phoneCount === 0 ? '(Clean)' : '(Violation)'}
                             </span>
 
                             {/* Room Laptop Count Badge */}
                             {insights.isPhoneRoom && (
-                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: `${laptopBadgeColor}15`, border: `1px solid ${laptopBadgeColor}`, color: laptopBadgeColor, fontWeight: 600 }}>
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: `${laptopBadgeColor}15`, border: `1px solid ${laptopBadgeColor}`, color: laptopBadgeColor, fontWeight: 700 }}>
                                 💻 Laptops: {insights.laptopCount} {insights.laptopCount > 1 ? '(Violation: >1 Laptops)' : '(OK)'}
                               </span>
                             )}
 
                             {/* Front Camera Gaze Badge */}
                             {insights.isLaptop && insights.headPos && (
-                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: insights.headPos.looking_away ? 'rgba(234, 179, 8, 0.15)' : 'rgba(34, 197, 94, 0.15)', border: `1px solid ${insights.headPos.looking_away ? '#eab308' : '#22c55e'}`, color: insights.headPos.looking_away ? '#fde047' : '#86efac', fontWeight: 600 }}>
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: insights.headPos.looking_away ? 'rgba(234, 179, 8, 0.15)' : 'rgba(34, 197, 94, 0.15)', border: `1px solid ${insights.headPos.looking_away ? '#eab308' : '#22c55e'}`, color: insights.headPos.looking_away ? '#fde047' : '#86efac', fontWeight: 700 }}>
                                 {insights.headPos.looking_away ? '👀 Looking Away' : '👀 Focused on Screen'}
                               </span>
                             )}
 
                             {/* Face Match Badge */}
                             {insights.isLaptop && insights.faceMatch && (
-                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: insights.faceMatch.matched ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)', border: `1px solid ${insights.faceMatch.matched ? '#22c55e' : '#ef4444'}`, color: insights.faceMatch.matched ? '#86efac' : '#f87171', fontWeight: 600 }}>
+                              <span style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: insights.faceMatch.matched ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)', border: `1px solid ${insights.faceMatch.matched ? '#22c55e' : '#ef4444'}`, color: insights.faceMatch.matched ? '#86efac' : '#f87171', fontWeight: 700 }}>
                                 {insights.faceMatch.matched ? `✅ Match (${Math.round((insights.faceMatch.similarity || 1) * 100)}%)` : '❌ Face Mismatch'}
                               </span>
                             )}
@@ -734,18 +835,18 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
 
                           {/* Final Interpretation Box */}
                           <div style={{
-                            background: insights.isDanger ? 'rgba(239, 68, 68, 0.08)' : insights.isWarning ? 'rgba(234, 179, 8, 0.08)' : 'rgba(34, 197, 94, 0.06)',
+                            background: insights.isDanger ? 'rgba(239, 68, 68, 0.1)' : insights.isWarning ? 'rgba(234, 179, 8, 0.1)' : 'rgba(34, 197, 94, 0.08)',
                             borderLeft: `3px solid ${insights.isDanger ? 'var(--color-danger)' : insights.isWarning ? 'var(--color-warning)' : 'var(--color-success)'}`,
-                            padding: '0.45rem 0.75rem',
-                            borderRadius: '4px',
+                            padding: '0.55rem 0.85rem',
+                            borderRadius: '6px',
                             fontSize: '0.82rem',
                             color: 'var(--text-primary)',
                             marginTop: '0.2rem'
                           }}>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', display: 'block', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                               Final AI Interpretation:
                             </span>
-                            <span style={{ fontWeight: (insights.isDanger || insights.isWarning) ? 700 : 500, color: insights.isDanger ? '#fca5a5' : insights.isWarning ? '#fde047' : '#86efac' }}>
+                            <span style={{ fontWeight: (insights.isDanger || insights.isWarning) ? 800 : 600, color: insights.isDanger ? '#fca5a5' : insights.isWarning ? '#fde047' : '#86efac' }}>
                               {insights.verdict}
                             </span>
                           </div>
@@ -758,7 +859,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
                           <button
                             onClick={() => setExpandedId(isExpanded ? null : img.id)}
                             className="btn btn-secondary"
-                            style={{ padding: '0.2rem 0.6rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px', borderRadius: '6px' }}
                           >
                             {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />} {isExpanded ? 'Hide Technical Details' : 'View Detailed Breakdown'}
                           </button>
@@ -767,9 +868,9 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
 
                       {/* Detailed Breakdown Card (Simplified) */}
                       {isExpanded && analysis && (
-                        <div style={{ background: 'rgba(0,0,0,0.25)', borderRadius: '4px', padding: '0.75rem', border: '1px solid var(--border-color)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', fontSize: '0.78rem' }}>
+                        <div style={{ background: 'rgba(0,0,0,0.35)', borderRadius: '6px', padding: '0.85rem', border: '1px solid rgba(255,255,255,0.08)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem', fontSize: '0.78rem' }}>
                           <div>
-                            <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Detection Summary:</strong>
+                            <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem', fontWeight: 700 }}>Detection Summary:</strong>
                             <div style={{ color: 'var(--text-secondary)' }}>• People Count: <strong style={{ color: 'white' }}>{insights.peopleCount}</strong></div>
                             <div style={{ color: 'var(--text-secondary)' }}>• Phones Detected: <strong style={{ color: 'white' }}>{insights.phoneCount}</strong></div>
                             <div style={{ color: 'var(--text-secondary)' }}>• Laptops in View: <strong style={{ color: 'white' }}>{insights.laptopCount}</strong></div>
@@ -778,7 +879,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
 
                           {insights.isLaptop && (
                             <div>
-                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Biometric & Gaze:</strong>
+                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem', fontWeight: 700 }}>Biometric & Gaze:</strong>
                               <div style={{ color: 'var(--text-secondary)' }}>• Match Similarity: <strong style={{ color: 'white' }}>{insights.faceMatch?.similarity != null ? `${(insights.faceMatch.similarity * 100).toFixed(1)}%` : 'N/A'}</strong></div>
                               <div style={{ color: 'var(--text-secondary)' }}>• Gaze Status: <strong style={{ color: 'white' }}>{insights.headPos?.looking_away ? 'Looking Away' : 'Normal'}</strong></div>
                               <div style={{ color: 'var(--text-secondary)' }}>• Liveness Check: <strong style={{ color: 'white' }}>{insights.liveness?.static_photo_spoof ? '🚨 Static Spoof' : '✅ Live'}</strong></div>
@@ -787,15 +888,14 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
 
                           {insights.isPhoneRoom && (
                             <div>
-                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem' }}>Room Environment:</strong>
+                              <strong style={{ color: 'var(--color-primary)', display: 'block', marginBottom: '0.25rem', fontWeight: 700 }}>Room Environment:</strong>
                               <div style={{ color: 'var(--text-secondary)' }}>• Workstation Setup: <strong style={{ color: 'white' }}>{insights.laptopCount > 1 ? 'Multiple Laptops Violation' : 'Clean'}</strong></div>
                               <div style={{ color: 'var(--text-secondary)' }}>• Posture: <strong style={{ color: 'white' }}>{insights.posture?.posture || 'Seated'}</strong></div>
                             </div>
                           )}
                         </div>
                       )}
-
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
@@ -841,6 +941,6 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
         )}
       </div>
 
-    </div>
+    </motion.div>
   );
 }

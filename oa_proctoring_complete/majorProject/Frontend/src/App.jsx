@@ -7,6 +7,8 @@ import ContestList from './components/ContestList';
 import ContestDetail from './components/ContestDetail';
 import AdminDashboard from './components/AdminDashboard';
 import MobileProctoring from './components/MobileProctoring';
+import { ToastProvider } from './context/ToastContext';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // Custom security wrapper to protect student and admin sections
 function ProtectedRoute({ children, role }) {
@@ -27,35 +29,39 @@ function ProtectedRoute({ children, role }) {
 
 export default function App() {
   return (
-    <Router>
-      <div className="app-container">
-        <Navbar />
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/mobile-proctoring" element={<MobileProctoring />} />
-          
-          <Route path="/contests" element={
-            <ProtectedRoute>
-              <ContestList />
-            </ProtectedRoute>
-          } />
-          
-          <Route path="/contests/:contestId" element={
-            <ProtectedRoute>
-              <ContestDetail />
-            </ProtectedRoute>
-          } />
+    <ToastProvider>
+      <ErrorBoundary>
+        <Router>
+          <div className="app-container">
+            <Navbar />
+            <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/mobile-proctoring" element={<MobileProctoring />} />
+            
+            <Route path="/contests" element={
+              <ProtectedRoute>
+                <ContestList />
+              </ProtectedRoute>
+            } />
+            
+            <Route path="/contests/:contestId" element={
+              <ProtectedRoute>
+                <ContestDetail />
+              </ProtectedRoute>
+            } />
 
-          <Route path="/admin" element={
-            <ProtectedRoute role="ADMIN">
-              <AdminDashboard />
-            </ProtectedRoute>
-          } />
+            <Route path="/admin/*" element={
+              <ProtectedRoute role="ADMIN">
+                <AdminDashboard />
+              </ProtectedRoute>
+            } />
 
-          <Route path="*" element={<Navigate to="/contests" replace />} />
-        </Routes>
-      </div>
-    </Router>
+            <Route path="*" element={<Navigate to="/contests" replace />} />
+          </Routes>
+        </div>
+      </Router>
+      </ErrorBoundary>
+    </ToastProvider>
   );
 }

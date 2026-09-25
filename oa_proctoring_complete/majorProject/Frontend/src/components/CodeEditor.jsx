@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { Play, Send, CheckCircle, XCircle, Loader2, Code2, RotateCcw } from 'lucide-react';
 import api from '../utils/api';
+import { toast } from '../context/ToastContext';
 
 const LANGUAGES = [
   { id: 62, name: 'Java (JDK 17)', monacoLang: 'java' },
@@ -63,8 +64,14 @@ export default function CodeEditor({ problemId, contestId }) {
     }
   };
 
-  const handleResetTemplate = () => {
-    if (window.confirm('Reset code to standard boilerplate template? Any unsaved edits will be cleared.')) {
+  const handleResetTemplate = async () => {
+    const confirmed = await toast.confirm({
+      title: 'Reset Starter Code',
+      message: 'Reset code to the default starter template? Any unsaved edits will be cleared.',
+      confirmText: 'Reset Code',
+      isDestructive: true
+    });
+    if (confirmed) {
       const defaultCode = DEFAULT_TEMPLATES[languageId] || '';
       setSourceCode(defaultCode);
       if (problemId) {
@@ -73,12 +80,13 @@ export default function CodeEditor({ problemId, contestId }) {
           localStorage.setItem(key, defaultCode);
         } catch (e) {}
       }
+      toast.info('Starter code template reset');
     }
   };
 
   const handleSubmit = async () => {
     if (!sourceCode.trim()) {
-      alert('Source code cannot be empty');
+      toast.warning('Source code cannot be empty');
       return;
     }
     setSubmitting(true);
@@ -100,7 +108,9 @@ export default function CodeEditor({ problemId, contestId }) {
       // Start polling
       pollSubmission(subId);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to submit code');
+      const msg = err.response?.data?.message || 'Failed to submit code';
+      setError(msg);
+      toast.error(msg);
       setSubmitting(false);
       setJudgingStatus(null);
     }
@@ -118,9 +128,15 @@ export default function CodeEditor({ problemId, contestId }) {
           setResults(res.data);
           setSubmitting(false);
           clearInterval(interval);
+          if (status === 'ACCEPTED') {
+            toast.success('Accepted! All test cases passed.');
+          } else {
+            toast.error(`Verdict: ${status.replace(/_/g, ' ')}`);
+          }
         }
       } catch (err) {
         setError('Error polling submission results.');
+        toast.error('Error polling submission results.');
         setSubmitting(false);
         clearInterval(interval);
       }

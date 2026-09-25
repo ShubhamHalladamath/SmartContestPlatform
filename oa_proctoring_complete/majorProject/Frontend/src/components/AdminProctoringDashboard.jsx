@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { 
   CalendarRange, ShieldAlert, ShieldCheck, Monitor, Smartphone, 
   RefreshCw, Eye, User2, Trophy, Star, 
@@ -6,9 +7,11 @@ import {
   Sparkles, TrendingUp, Info, Check, X, Edit3, RotateCcw, Play, Calculator, Code2,
   ArrowLeft, BarChart3
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import api from '../utils/api';
 import AdminProctoringDetails from './AdminProctoringDetails';
 import { ContestAnalytics } from './ProctoringCharts';
+import { toast } from '../context/ToastContext';
 
 const DEFAULT_FORMULA = 'contestScore * Math.max(0, (1 - riskScore / 100))';
 
@@ -46,9 +49,20 @@ const FORMULA_PRESETS = [
 ];
 
 export default function AdminProctoringDashboard() {
+  const navigate = useNavigate();
+  const { contestId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [contests, setContests] = useState([]);
   const [selectedContest, setSelectedContest] = useState(null);
-  const [activeTab, setActiveTab] = useState('rankings'); // 'rankings' | 'formula' | 'analytics'
+  const activeTab = searchParams.get('tab') || 'rankings'; // 'rankings' | 'formula' | 'analytics'
+  const setActiveTab = (tab) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', tab);
+      return next;
+    }, { replace: true });
+  };
   const [students, setStudents] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -77,25 +91,43 @@ export default function AdminProctoringDashboard() {
     fetchContests();
   }, []);
 
+  // Sync selected contest from URL parameter
   useEffect(() => {
+    if (contestId && contests.length > 0) {
+      const match = contests.find(c => String(c.id) === String(contestId));
+      if (match) {
+        setSelectedContest(match);
+      }
+    } else if (!contestId) {
+      setSelectedContest(null);
+      setStudents([]);
+    }
+  }, [contestId, contests]);
+
+  // Polling students for active contest
+  useEffect(() => {
+    const currentContestId = contestId || selectedContest?.id;
     let interval;
-    if (selectedContest && !selectedSessionId) {
-      fetchStudents(selectedContest.id);
+    if (currentContestId && !selectedSessionId) {
+      fetchStudents(currentContestId);
       // Poll student list status every 4 seconds to show live updates
       interval = setInterval(() => {
-        fetchStudents(selectedContest.id, true);
+        fetchStudents(currentContestId, true);
       }, 4000);
     }
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [selectedContest, selectedSessionId]);
+  }, [contestId, selectedContest?.id, selectedSessionId]);
 
   const fetchContests = async () => {
     try {
       setLoading(true);
       const res = await api.get('/api/contests');
-      setContests(res.data);
+      const sorted = Array.isArray(res.data)
+        ? [...res.data].sort((a, b) => (b.id || 0) - (a.id || 0) || new Date(b.startTime || 0) - new Date(a.startTime || 0))
+        : [];
+      setContests(sorted);
     } catch (err) {
       setError('Failed to load contests');
     } finally {
@@ -288,9 +320,11 @@ export default function AdminProctoringDashboard() {
       setCustomFormula(formulaInput);
       localStorage.setItem('smart_contest_custom_formula', formulaInput);
       setFormulaSuccess('✓ Formula successfully applied and live rankings updated!');
+      toast.success('Custom scoring formula applied! Composite rankings updated.');
       setTimeout(() => setFormulaSuccess(''), 4000);
     } catch (err) {
       setFormulaError('Invalid formula syntax. Ensure valid JS expressions with contestScore and riskScore.');
+      toast.error('Invalid formula syntax. Ensure valid JS expression.');
     }
   };
 
@@ -300,6 +334,7 @@ export default function AdminProctoringDashboard() {
     localStorage.removeItem('smart_contest_custom_formula');
     setFormulaError('');
     setFormulaSuccess('✓ Restored default formula: Contest Score × (1 - Risk/100)');
+    toast.info('Restored standard linear score formula.');
     setTimeout(() => setFormulaSuccess(''), 4000);
   };
 
@@ -394,47 +429,66 @@ export default function AdminProctoringDashboard() {
   }
 
   const isCustomFormulaActive = customFormula !== DEFAULT_FORMULA;
+  const activeContest = selectedContest || (contestId ? contests.find(c => String(c.id) === String(contestId)) : null);
 
   // View 1: Contest List when no contest is selected
-  if (!selectedContest) {
+  if (!activeContest) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
-        <div className="glass-card" style={{ padding: '1.75rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+      <motion.div 
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+      >
+        <div className="glass-card" style={{ padding: '1.75rem', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', top: 0, right: 0, width: '280px', height: '100%', background: 'radial-gradient(circle at top right, rgba(99, 102, 241, 0.15), transparent 70%)', pointerEvents: 'none' }} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', position: 'relative', zIndex: 1 }}>
             <div>
-              <h3 style={{ fontSize: '1.4rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', margin: 0 }}>
-                <CalendarRange size={24} style={{ color: 'var(--color-primary)' }} />
-                Contest Proctoring Central
-              </h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.35rem' }}>
-                Select a contest below to inspect student submissions, view real-time anti-cheat risk audits, and configure scoring formulas.
-              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(99, 102, 241, 0.2))', border: '1px solid rgba(6, 182, 212, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <CalendarRange size={22} style={{ color: 'var(--color-primary)' }} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: 'white' }}>
+                    Contest Proctoring Central
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+                    Select an active contest to inspect synchronized multi-angle camera feeds, monitor live anti-cheat telemetry, and configure risk deduction matrices.
+                  </p>
+                </div>
+              </div>
             </div>
 
             {isCustomFormulaActive && (
-              <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.18)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.4)', fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Sparkles size={14} /> Custom Formula Active
+              <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.18)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.4)', fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', padding: '0.35rem 0.75rem', borderRadius: '20px' }}>
+                <Sparkles size={14} /> Custom Scoring Formula Active
               </span>
             )}
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1.25rem' }}>
           {contests.length === 0 ? (
-            <div className="glass-card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
-              No contests found. Create a contest from the Admin panel to begin monitoring.
+            <div className="glass-card" style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📋</div>
+              <div style={{ fontWeight: 600, color: 'white', marginBottom: '0.25rem' }}>No Active Contests Found</div>
+              <div>Create a contest from the Admin panel to begin automated proctoring and integrity audits.</div>
             </div>
           ) : (
-            contests.map(c => {
+            contests.map((c, idx) => {
               const isLive = c.status === 'LIVE' || c.status === 'ACTIVE';
               return (
-                <div 
+                <motion.div 
                   key={c.id} 
                   className="glass-card"
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.05, duration: 0.3 }}
+                  whileHover={{ y: -5, borderColor: isLive ? 'rgba(74, 222, 128, 0.6)' : 'rgba(99, 102, 241, 0.5)', boxShadow: isLive ? '0 12px 30px rgba(74, 222, 128, 0.15)' : '0 12px 30px rgba(99, 102, 241, 0.12)' }}
                   onClick={() => {
                     setSelectedContest(c);
                     setStudents([]);
-                    setActiveTab('rankings');
+                    navigate(`/admin/proctoring/${c.id}`);
                   }}
                   style={{
                     padding: '1.5rem',
@@ -443,56 +497,68 @@ export default function AdminProctoringDashboard() {
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     border: isLive ? '1px solid rgba(74, 222, 128, 0.4)' : '1px solid var(--border-color)',
-                    transition: 'all 0.2s ease',
+                    borderRadius: '14px',
+                    position: 'relative',
+                    overflow: 'hidden'
                   }}
                 >
+                  {isLive && (
+                    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #10b981, #06b6d4)' }} />
+                  )}
+
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
-                      <span className={`badge ${isLive ? 'badge-live' : ''}`} style={{ fontSize: '0.75rem', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                      <span className={`badge ${isLive ? 'badge-live' : ''}`} style={{ fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        {isLive && <span className="status-dot-emerald" />}
                         {c.status || 'SCHEDULED'}
                       </span>
-                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                        Contest #{c.id}
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>
+                        ID #{c.id}
                       </span>
                     </div>
 
-                    <h4 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'white' }}>
+                    <h4 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem', color: 'white', letterSpacing: '-0.01em' }}>
                       {c.title}
                     </h4>
 
                     <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem', lineHeight: '1.5' }}>
-                      {c.description ? (c.description.length > 110 ? c.description.substring(0, 110) + '...' : c.description) : 'Comprehensive proctored assessment.'}
+                      {c.description ? (c.description.length > 115 ? c.description.substring(0, 115) + '...' : c.description) : 'Dual-camera multi-modal proctored coding competition.'}
                     </p>
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', marginBottom: '1rem' }}>
-                      <span>Duration: <strong>{c.duration || 60}m</strong></span>
-                      <span>Problems: <strong>{c.problemCount || '—'}</strong></span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border-color)', paddingTop: '0.85rem', marginBottom: '1rem' }}>
+                      <span>Duration: <strong style={{ color: 'white' }}>{c.duration || 60} min</strong></span>
+                      <span>Problems: <strong style={{ color: 'white' }}>{c.problemCount || '—'}</strong></span>
                     </div>
 
                     <button 
                       className="btn btn-primary"
-                      style={{ width: '100%', padding: '0.65rem', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                      style={{ width: '100%', padding: '0.7rem', fontSize: '0.88rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', borderRadius: '8px' }}
                     >
-                      <Eye size={15} /> Open Proctoring &amp; Rankings
+                      <Eye size={16} /> Open Proctoring &amp; Rankings
                     </button>
                   </div>
-                </div>
+                </motion.div>
               );
             })
           )}
         </div>
-      </div>
+      </motion.div>
     );
   }
 
   // View 2: Contest Overview with Tab Switcher (Rankings vs Formula Preview)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s' }}>
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.3 }}
+      style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+    >
       
       {/* Contest Overview Header & Tab Bar */}
-      <div className="glass-card" style={{ padding: '1.25rem 1.5rem' }}>
+      <div className="glass-card" style={{ padding: '1.25rem 1.5rem', position: 'relative' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -501,65 +567,88 @@ export default function AdminProctoringDashboard() {
               onClick={() => {
                 setSelectedContest(null);
                 setStudents([]);
+                navigate('/admin/proctoring');
               }}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0.45rem 0.85rem', fontSize: '0.85rem' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0.45rem 0.85rem', fontSize: '0.85rem', borderRadius: '8px' }}
             >
               <ArrowLeft size={16} /> Back to Contests
             </button>
             <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {selectedContest.title}
-                <span className="badge badge-live" style={{ fontSize: '0.65rem' }}>{selectedContest.status || 'LIVE'}</span>
-              </h3>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Duration: {selectedContest.duration || 60}m • {processedStudents.length} candidate sessions recorded
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: 0, color: 'white' }}>
+                  {activeContest?.title}
+                </h3>
+                <span className="badge badge-live" style={{ fontSize: '0.68rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <span className="status-dot-emerald" /> {activeContest?.status || 'LIVE'}
+                </span>
+              </div>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Duration: {activeContest?.duration || 60}m • <strong>{processedStudents.length}</strong> candidate sessions audited
               </span>
             </div>
           </div>
 
           {/* Tab Switcher */}
-          <div style={{ display: 'flex', background: 'var(--bg-tertiary)', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+          <div style={{ display: 'flex', background: 'rgba(15, 23, 42, 0.7)', padding: '5px', borderRadius: '10px', border: '1px solid var(--border-color)', gap: '4px' }}>
             <button
               onClick={() => setActiveTab('rankings')}
               className={`btn ${activeTab === 'rankings' ? 'btn-primary' : ''}`}
               style={{
-                padding: '0.4rem 1rem',
+                padding: '0.45rem 1rem',
                 fontSize: '0.85rem',
-                background: activeTab === 'rankings' ? 'var(--color-primary)' : 'transparent',
+                fontWeight: 600,
+                background: activeTab === 'rankings' ? 'linear-gradient(135deg, #06b6d4, #3b82f6)' : 'transparent',
                 border: 'none',
                 color: activeTab === 'rankings' ? 'white' : 'var(--text-secondary)',
-                cursor: 'pointer'
+                borderRadius: '8px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
               }}
             >
-              <Trophy size={14} style={{ marginRight: '6px' }} /> Student Rankings &amp; Scores
+              <Trophy size={15} /> Student Rankings &amp; Scores
             </button>
             <button
               onClick={() => setActiveTab('formula')}
               className={`btn ${activeTab === 'formula' ? 'btn-primary' : ''}`}
               style={{
-                padding: '0.4rem 1rem',
+                padding: '0.45rem 1rem',
                 fontSize: '0.85rem',
-                background: activeTab === 'formula' ? 'var(--color-primary)' : 'transparent',
+                fontWeight: 600,
+                background: activeTab === 'formula' ? 'linear-gradient(135deg, #8b5cf6, #ec4899)' : 'transparent',
                 border: 'none',
                 color: activeTab === 'formula' ? 'white' : 'var(--text-secondary)',
-                cursor: 'pointer'
+                borderRadius: '8px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
               }}
             >
-              <Calculator size={14} style={{ marginRight: '6px' }} /> Risk Formula &amp; Calculation Preview
+              <Calculator size={15} /> Risk Formula &amp; Scoring Preview
             </button>
             <button
               onClick={() => setActiveTab('analytics')}
               className={`btn ${activeTab === 'analytics' ? 'btn-primary' : ''}`}
               style={{
-                padding: '0.4rem 1rem',
+                padding: '0.45rem 1rem',
                 fontSize: '0.85rem',
-                background: activeTab === 'analytics' ? 'var(--color-primary)' : 'transparent',
+                fontWeight: 600,
+                background: activeTab === 'analytics' ? 'linear-gradient(135deg, #10b981, #06b6d4)' : 'transparent',
                 border: 'none',
                 color: activeTab === 'analytics' ? 'white' : 'var(--text-secondary)',
-                cursor: 'pointer'
+                borderRadius: '8px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
               }}
             >
-              <BarChart3 size={14} style={{ marginRight: '6px' }} /> 📊 Analytics
+              <BarChart3 size={15} /> Contest Analytics
             </button>
           </div>
 
@@ -573,113 +662,133 @@ export default function AdminProctoringDashboard() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
             
             {/* Stage 1: Verified */}
-            <div 
+            <motion.div 
               className="glass-card" 
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ duration: 0.2 }}
               onClick={() => setActiveStageFilter(activeStageFilter === 'VERIFIED' ? 'ALL' : 'VERIFIED')}
               style={{ 
-                padding: '1.25rem', 
+                padding: '1.35rem', 
                 cursor: 'pointer',
-                border: activeStageFilter === 'VERIFIED' ? '2px solid #34d399' : '1px solid rgba(16, 185, 129, 0.2)',
-                background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(20, 24, 39, 0.6) 100%)',
-                transition: 'all 0.2s ease'
+                border: activeStageFilter === 'VERIFIED' ? '2px solid #10b981' : '1px solid rgba(16, 185, 129, 0.25)',
+                background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(13, 16, 26, 0.8) 100%)',
+                boxShadow: activeStageFilter === 'VERIFIED' ? '0 0 25px rgba(16, 185, 129, 0.25)' : 'none',
+                borderRadius: '12px',
+                position: 'relative',
+                overflow: 'hidden'
               }}
             >
+              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: '#10b981' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#34d399', fontSize: '0.85rem', fontWeight: 700 }}>
-                    <ShieldCheck size={16} /> STAGE 1: VERIFIED
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#34d399', fontSize: '0.85rem', fontWeight: 800, letterSpacing: '0.04em' }}>
+                    <ShieldCheck size={18} /> STAGE 1: VERIFIED
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'white', marginTop: '0.25rem' }}>
+                  <div style={{ fontSize: '2.1rem', fontWeight: 900, color: 'white', marginTop: '0.35rem', lineHeight: 1 }}>
                     {stageMetrics.verifiedCount} <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 500 }}>candidates</span>
                   </div>
                 </div>
-                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.75rem', fontWeight: 700 }}>
+                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.4)', fontSize: '0.75rem', fontWeight: 800, padding: '0.2rem 0.55rem', borderRadius: '12px' }}>
                   Risk &lt; 20%
                 </span>
               </div>
-              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Avg Risk: <strong style={{ color: '#34d399' }}>{stageMetrics.avgVerifiedRisk}%</strong> • Official prize contenders
+              <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Avg Risk: <strong style={{ color: '#34d399' }}>{stageMetrics.avgVerifiedRisk}%</strong> • Official contenders
               </div>
-            </div>
+            </motion.div>
 
             {/* Stage 2: Under Review */}
-            <div 
+            <motion.div 
               className="glass-card" 
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ duration: 0.2 }}
               onClick={() => setActiveStageFilter(activeStageFilter === 'UNDER_REVIEW' ? 'ALL' : 'UNDER_REVIEW')}
               style={{ 
-                padding: '1.25rem', 
+                padding: '1.35rem', 
                 cursor: 'pointer',
-                border: activeStageFilter === 'UNDER_REVIEW' ? '2px solid #fbbf24' : '1px solid rgba(245, 158, 11, 0.2)',
-                background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.05) 0%, rgba(20, 24, 39, 0.6) 100%)',
-                transition: 'all 0.2s ease'
+                border: activeStageFilter === 'UNDER_REVIEW' ? '2px solid #f59e0b' : '1px solid rgba(245, 158, 11, 0.25)',
+                background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(13, 16, 26, 0.8) 100%)',
+                boxShadow: activeStageFilter === 'UNDER_REVIEW' ? '0 0 25px rgba(245, 158, 11, 0.25)' : 'none',
+                borderRadius: '12px',
+                position: 'relative',
+                overflow: 'hidden'
               }}
             >
+              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: '#f59e0b' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fbbf24', fontSize: '0.85rem', fontWeight: 700 }}>
-                    <AlertTriangle size={16} /> STAGE 2: UNDER REVIEW
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fbbf24', fontSize: '0.85rem', fontWeight: 800, letterSpacing: '0.04em' }}>
+                    <AlertTriangle size={18} /> STAGE 2: UNDER REVIEW
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'white', marginTop: '0.25rem' }}>
+                  <div style={{ fontSize: '2.1rem', fontWeight: 900, color: 'white', marginTop: '0.35rem', lineHeight: 1 }}>
                     {stageMetrics.underReviewCount} <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 500 }}>candidates</span>
                   </div>
                 </div>
-                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', fontSize: '0.75rem', fontWeight: 700 }}>
+                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)', fontSize: '0.75rem', fontWeight: 800, padding: '0.2rem 0.55rem', borderRadius: '12px' }}>
                   Risk 20-49%
                 </span>
               </div>
-              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 Avg Risk: <strong style={{ color: '#fbbf24' }}>{stageMetrics.avgReviewRisk}%</strong> • Minor anomalies detected
               </div>
-            </div>
+            </motion.div>
 
             {/* Stage 3: High Risk */}
-            <div 
+            <motion.div 
               className="glass-card" 
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ duration: 0.2 }}
               onClick={() => setActiveStageFilter(activeStageFilter === 'HIGH_RISK' ? 'ALL' : 'HIGH_RISK')}
               style={{ 
-                padding: '1.25rem', 
+                padding: '1.35rem', 
                 cursor: 'pointer',
-                border: activeStageFilter === 'HIGH_RISK' ? '2px solid #f87171' : '1px solid rgba(239, 68, 68, 0.2)',
-                background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.05) 0%, rgba(20, 24, 39, 0.6) 100%)',
-                transition: 'all 0.2s ease'
+                border: activeStageFilter === 'HIGH_RISK' ? '2px solid #ef4444' : '1px solid rgba(239, 68, 68, 0.25)',
+                background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(13, 16, 26, 0.8) 100%)',
+                boxShadow: activeStageFilter === 'HIGH_RISK' ? '0 0 25px rgba(239, 68, 68, 0.25)' : 'none',
+                borderRadius: '12px',
+                position: 'relative',
+                overflow: 'hidden'
               }}
             >
+              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: '#ef4444' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f87171', fontSize: '0.85rem', fontWeight: 700 }}>
-                    <ShieldAlert size={16} /> STAGE 3: HIGH RISK
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f87171', fontSize: '0.85rem', fontWeight: 800, letterSpacing: '0.04em' }}>
+                    <ShieldAlert size={18} /> STAGE 3: HIGH RISK
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'white', marginTop: '0.25rem' }}>
+                  <div style={{ fontSize: '2.1rem', fontWeight: 900, color: 'white', marginTop: '0.35rem', lineHeight: 1 }}>
                     {stageMetrics.highRiskCount} <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 500 }}>candidates</span>
                   </div>
                 </div>
-                <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', fontSize: '0.75rem', fontWeight: 700 }}>
+                <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.4)', fontSize: '0.75rem', fontWeight: 800, padding: '0.2rem 0.55rem', borderRadius: '12px' }}>
                   Risk ≥ 50%
                 </span>
               </div>
-              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <div style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 Avg Risk: <strong style={{ color: '#f87171' }}>{stageMetrics.avgHighRisk}%</strong> • Severe violations flagged
               </div>
-            </div>
+            </motion.div>
 
           </div>
 
           {/* Main Feed Container */}
-          <div className="glass-card" style={{ padding: '1.5rem' }}>
+          <div className="glass-card" style={{ padding: '1.5rem', borderRadius: '14px', border: '1px solid var(--border-color)' }}>
             
             {/* Toolbar: Search, Stage Filter Tabs & Sort Selection */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1.25rem' }}>
               
               {/* Title & Live Status */}
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <h4 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>
-                    Ranked Live Feed: {selectedContest.title}
+                  <h4 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'white', letterSpacing: '-0.01em' }}>
+                    Ranked Live Telemetry: {activeContest?.title}
                   </h4>
-                  <span className="badge badge-live" style={{ fontSize: '0.7rem' }}>LIVE 4s</span>
+                  <span className="badge badge-live" style={{ fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <span className="status-dot-emerald" /> LIVE 4s
+                  </span>
                 </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Showing {displayedStudents.length} of {processedStudents.length} candidates in ranked order
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Displaying {displayedStudents.length} of {processedStudents.length} candidate sessions in real-time integrity ranking
                 </span>
               </div>
 
@@ -687,26 +796,35 @@ export default function AdminProctoringDashboard() {
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
                 
                 {/* Search Input */}
-                <div style={{ position: 'relative', minWidth: '180px' }}>
-                  <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+                <div style={{ position: 'relative', minWidth: '200px' }}>
+                  <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
                   <input
                     type="text"
                     placeholder="Search candidate..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     style={{
-                      padding: '0.45rem 0.75rem 0.45rem 2rem',
+                      padding: '0.5rem 0.85rem 0.5rem 2.2rem',
                       fontSize: '0.85rem',
-                      background: 'var(--bg-tertiary)',
+                      background: 'rgba(15, 23, 42, 0.8)',
                       border: '1px solid var(--border-color)',
-                      borderRadius: 'var(--radius-sm)',
+                      borderRadius: '8px',
                       color: 'white',
                       outline: 'none',
-                      width: '100%'
+                      width: '100%',
+                      transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
+                    }}
+                    onFocus={(e) => {
+                      e.target.style.borderColor = 'rgba(6, 182, 212, 0.6)';
+                      e.target.style.boxShadow = '0 0 10px rgba(6, 182, 212, 0.2)';
+                    }}
+                    onBlur={(e) => {
+                      e.target.style.borderColor = 'var(--border-color)';
+                      e.target.style.boxShadow = 'none';
                     }}
                   />
                   {searchQuery && (
-                    <X size={12} onClick={() => setSearchQuery('')} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: 'var(--text-secondary)' }} />
+                    <X size={14} onClick={() => setSearchQuery('')} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: 'var(--text-secondary)' }} />
                   )}
                 </div>
 
@@ -717,13 +835,14 @@ export default function AdminProctoringDashboard() {
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
                     style={{
-                      background: 'var(--bg-tertiary)',
+                      background: 'rgba(15, 23, 42, 0.8)',
                       border: '1px solid var(--border-color)',
                       color: 'white',
-                      padding: '0.45rem 0.75rem',
-                      borderRadius: 'var(--radius-sm)',
+                      padding: '0.5rem 0.85rem',
+                      borderRadius: '8px',
                       fontSize: '0.85rem',
-                      cursor: 'pointer'
+                      cursor: 'pointer',
+                      outline: 'none'
                     }}
                   >
                     <option value="COMPOSITE_RANK">Sort: Composite Rank (Score + Risk)</option>
@@ -735,7 +854,7 @@ export default function AdminProctoringDashboard() {
                 </div>
 
                 {polling && (
-                  <RefreshCw className="spinner" size={14} style={{ animation: 'spin 1.5s linear infinite', color: 'var(--text-secondary)' }} />
+                  <RefreshCw className="spinner" size={14} style={{ animation: 'spin 1.5s linear infinite', color: 'var(--color-primary)' }} />
                 )}
               </div>
 
@@ -746,7 +865,7 @@ export default function AdminProctoringDashboard() {
               <button
                 onClick={() => setActiveStageFilter('ALL')}
                 className={`btn ${activeStageFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
-                style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem', borderRadius: '8px', fontWeight: 600 }}
               >
                 All Ranked ({stageMetrics.totalCount})
               </button>
@@ -754,10 +873,12 @@ export default function AdminProctoringDashboard() {
                 onClick={() => setActiveStageFilter('VERIFIED')}
                 className="btn"
                 style={{
-                  padding: '0.35rem 0.75rem',
-                  fontSize: '0.8rem',
-                  background: activeStageFilter === 'VERIFIED' ? 'rgba(16, 185, 129, 0.25)' : 'var(--bg-tertiary)',
-                  border: `1px solid ${activeStageFilter === 'VERIFIED' ? '#34d399' : 'var(--border-color)'}`,
+                  padding: '0.4rem 0.85rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  background: activeStageFilter === 'VERIFIED' ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255, 255, 255, 0.03)',
+                  border: `1px solid ${activeStageFilter === 'VERIFIED' ? '#10b981' : 'var(--border-color)'}`,
                   color: activeStageFilter === 'VERIFIED' ? '#34d399' : 'var(--text-secondary)'
                 }}
               >
@@ -767,10 +888,12 @@ export default function AdminProctoringDashboard() {
                 onClick={() => setActiveStageFilter('UNDER_REVIEW')}
                 className="btn"
                 style={{
-                  padding: '0.35rem 0.75rem',
-                  fontSize: '0.8rem',
-                  background: activeStageFilter === 'UNDER_REVIEW' ? 'rgba(245, 158, 11, 0.25)' : 'var(--bg-tertiary)',
-                  border: `1px solid ${activeStageFilter === 'UNDER_REVIEW' ? '#fbbf24' : 'var(--border-color)'}`,
+                  padding: '0.4rem 0.85rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  background: activeStageFilter === 'UNDER_REVIEW' ? 'rgba(245, 158, 11, 0.25)' : 'rgba(255, 255, 255, 0.03)',
+                  border: `1px solid ${activeStageFilter === 'UNDER_REVIEW' ? '#f59e0b' : 'var(--border-color)'}`,
                   color: activeStageFilter === 'UNDER_REVIEW' ? '#fbbf24' : 'var(--text-secondary)'
                 }}
               >
@@ -780,10 +903,12 @@ export default function AdminProctoringDashboard() {
                 onClick={() => setActiveStageFilter('HIGH_RISK')}
                 className="btn"
                 style={{
-                  padding: '0.35rem 0.75rem',
-                  fontSize: '0.8rem',
-                  background: activeStageFilter === 'HIGH_RISK' ? 'rgba(239, 68, 68, 0.25)' : 'var(--bg-tertiary)',
-                  border: `1px solid ${activeStageFilter === 'HIGH_RISK' ? '#f87171' : 'var(--border-color)'}`,
+                  padding: '0.4rem 0.85rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  background: activeStageFilter === 'HIGH_RISK' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(255, 255, 255, 0.03)',
+                  border: `1px solid ${activeStageFilter === 'HIGH_RISK' ? '#ef4444' : 'var(--border-color)'}`,
                   color: activeStageFilter === 'HIGH_RISK' ? '#f87171' : 'var(--text-secondary)'
                 }}
               >
@@ -793,22 +918,24 @@ export default function AdminProctoringDashboard() {
 
             {/* Candidates Ranked Table */}
             {displayedStudents.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '3rem' }}>
-                No candidate sessions found matching the current filters.
+              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '3.5rem' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔍</div>
+                <div style={{ fontWeight: 600, color: 'white' }}>No candidates found</div>
+                <div style={{ fontSize: '0.85rem' }}>No student submissions match the active search or stage filter.</div>
               </div>
             ) : (
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                   <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                      <th style={{ padding: '0.75rem 0.75rem', width: '70px', textAlign: 'center' }}>Rank</th>
-                      <th style={{ padding: '0.75rem 1rem' }}>Candidate &amp; Stage</th>
-                      <th style={{ padding: '0.75rem 1rem' }}>Contest Score</th>
-                      <th style={{ padding: '0.75rem 1rem' }}>Risk Score</th>
-                      <th style={{ padding: '0.75rem 1rem' }}>Effective Score</th>
-                      <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Violations</th>
-                      <th style={{ padding: '0.75rem 1rem' }}>Proctoring State &amp; Quota</th>
-                      <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Audit</th>
+                    <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.75rem', letterSpacing: '0.05em' }}>
+                      <th style={{ padding: '0.85rem 0.75rem', width: '70px', textAlign: 'center' }}>Rank</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Candidate &amp; Stage</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Contest Score</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Risk Score</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Effective Score</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>Violations</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Proctoring State &amp; Quota</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>Audit</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -822,32 +949,35 @@ export default function AdminProctoringDashboard() {
                         <tr 
                           key={st.sessionId} 
                           style={{ 
-                            borderBottom: '1px solid rgba(255,255,255,0.03)', 
+                            borderBottom: '1px solid rgba(255,255,255,0.04)', 
                             verticalAlign: 'middle',
-                            background: st.compositeRank === 1 ? 'rgba(245, 158, 11, 0.03)' : undefined
+                            background: st.compositeRank === 1 ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.06), transparent)' : undefined,
+                            transition: 'background 0.2s ease'
                           }}
                         >
                           
                           {/* Rank Medal / Badge */}
-                          <td style={{ padding: '0.85rem 0.75rem', textAlign: 'center' }}>
+                          <td style={{ padding: '0.95rem 0.75rem', textAlign: 'center' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                               <span style={{ 
                                 display: 'inline-flex', 
                                 alignItems: 'center', 
                                 justifyContent: 'center', 
-                                minWidth: '32px', 
-                                height: '32px', 
+                                minWidth: '34px', 
+                                height: '34px', 
                                 borderRadius: '50%',
                                 background: medal.bg,
                                 color: medal.color,
                                 fontWeight: 800,
                                 fontSize: '0.85rem',
-                                padding: '0 4px'
+                                padding: '0 4px',
+                                border: st.compositeRank === 1 ? '1px solid rgba(245, 158, 11, 0.5)' : 'none',
+                                boxShadow: st.compositeRank === 1 ? '0 0 10px rgba(245, 158, 11, 0.3)' : 'none'
                               }}>
                                 {medal.text}
                               </span>
                               {st.stageRank && (
-                                <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
                                   #{st.stageRank} in stage
                                 </span>
                               )}
@@ -855,12 +985,14 @@ export default function AdminProctoringDashboard() {
                           </td>
 
                           {/* Candidate & Stage Tier */}
-                          <td style={{ padding: '0.85rem 1rem' }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              <div style={{ fontWeight: 700, color: 'white', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <User2 size={14} style={{ color: 'var(--text-secondary)' }} />
+                          <td style={{ padding: '0.95rem 1rem' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              <div style={{ fontWeight: 700, color: 'white', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.95rem' }}>
+                                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'rgba(99, 102, 241, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818cf8', fontSize: '0.75rem', fontWeight: 800 }}>
+                                  {st.studentUsername ? st.studentUsername.charAt(0).toUpperCase() : 'U'}
+                                </div>
                                 <span>{st.studentUsername}</span>
-                                {st.compositeRank === 1 && <Star size={13} style={{ color: '#fbbf24', fill: '#fbbf24' }} />}
+                                {st.compositeRank === 1 && <Star size={14} style={{ color: '#fbbf24', fill: '#fbbf24' }} />}
                               </div>
 
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', width: 'fit-content' }}>
@@ -869,23 +1001,23 @@ export default function AdminProctoringDashboard() {
                                   alignItems: 'center',
                                   gap: '4px',
                                   fontSize: '0.72rem',
-                                  fontWeight: 600,
-                                  padding: '0.15rem 0.5rem',
+                                  fontWeight: 700,
+                                  padding: '0.2rem 0.55rem',
                                   borderRadius: '12px',
                                   color: stageBadge.color,
                                   background: stageBadge.bg,
                                   border: `1px solid ${stageBadge.border}`
                                 }}>
-                                  <StageIcon size={11} /> {stageBadge.label}
+                                  <StageIcon size={12} /> {stageBadge.label}
                                 </span>
                               </div>
                             </div>
                           </td>
 
                           {/* Contest Score */}
-                          <td style={{ padding: '0.85rem 1rem' }}>
+                          <td style={{ padding: '0.95rem 1rem' }}>
                             <div style={{ display: 'flex', flexDirection: 'column' }}>
-                              <strong style={{ fontSize: '1.05rem', color: 'var(--color-primary)' }}>
+                              <strong style={{ fontSize: '1.1rem', color: 'var(--color-primary)', fontWeight: 800 }}>
                                 {st.contestScore ?? 0} pts
                               </strong>
                               <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -895,64 +1027,71 @@ export default function AdminProctoringDashboard() {
                           </td>
 
                           {/* Risk Score + Meter Bar */}
-                          <td style={{ padding: '0.85rem 1rem', minWidth: '140px' }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <td style={{ padding: '0.95rem 1rem', minWidth: '150px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <strong style={{ fontSize: '0.95rem', color: getAiStatusColor(st.aiStatus) }}>
+                                <strong style={{ fontSize: '0.95rem', color: getAiStatusColor(st.aiStatus), fontWeight: 800 }}>
                                   {Math.round(st.finalRiskScore ?? 0)}%
                                 </strong>
                                 <span style={{ 
                                   color: getAiStatusColor(st.aiStatus), 
                                   fontSize: '0.72rem', 
-                                  fontWeight: 700 
+                                  fontWeight: 800 
                                 }}>
                                   {(st.aiStatus || 'PENDING').replace('_', ' ')}
                                 </span>
                               </div>
 
                               {/* Progress bar */}
-                              <div style={{ width: '100%', height: '5px', background: 'rgba(255,255,255,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
+                              <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
                                 <div style={{ 
                                   width: `${Math.min(100, Math.max(0, st.finalRiskScore || 0))}%`, 
                                   height: '100%', 
-                                  background: (st.finalRiskScore || 0) >= 50 ? 'var(--color-danger)' : (st.finalRiskScore || 0) >= 20 ? 'var(--color-warning)' : 'var(--color-success)',
-                                  transition: 'width 0.3s ease'
+                                  background: (st.finalRiskScore || 0) >= 50 
+                                    ? 'linear-gradient(90deg, #f59e0b, #ef4444)' 
+                                    : (st.finalRiskScore || 0) >= 20 
+                                      ? 'linear-gradient(90deg, #10b981, #f59e0b)' 
+                                      : 'linear-gradient(90deg, #06b6d4, #10b981)',
+                                  transition: 'width 0.4s ease',
+                                  borderRadius: '3px'
                                 }} />
                               </div>
                             </div>
                           </td>
 
                           {/* Effective Score (Integrity-Adjusted) */}
-                          <td style={{ padding: '0.85rem 1rem' }}>
+                          <td style={{ padding: '0.95rem 1rem' }}>
                             <div style={{ display: 'flex', flexDirection: 'column' }}>
-                              <strong style={{ fontSize: '1.05rem', color: (st.effectiveScore || 0) === (st.contestScore || 0) ? '#34d399' : '#fbbf24' }}>
+                              <strong style={{ fontSize: '1.1rem', color: (st.effectiveScore || 0) === (st.contestScore || 0) ? '#34d399' : '#fbbf24', fontWeight: 800 }}>
                                 {st.effectiveScore !== null && st.effectiveScore !== undefined ? st.effectiveScore : (st.contestScore ?? 0)} pts
                               </strong>
                               {penalty > 0 ? (
-                                <span style={{ fontSize: '0.72rem', color: 'var(--color-danger)', fontWeight: 600 }}>
+                                <span style={{ fontSize: '0.72rem', color: 'var(--color-danger)', fontWeight: 700 }}>
                                   -{Math.round(penalty * 10) / 10} pts risk penalty
                                 </span>
                               ) : (
-                                <span style={{ fontSize: '0.72rem', color: '#34d399' }}>
-                                  ✓ Full 100% verified
+                                <span style={{ fontSize: '0.72rem', color: '#34d399', fontWeight: 600 }}>
+                                  ✓ 100% verified
                                 </span>
                               )}
                             </div>
                           </td>
 
                           {/* Violations Count */}
-                          <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                          <td style={{ padding: '0.95rem 1rem', textAlign: 'center' }}>
                             {st.violationsCount > 0 ? (
-                              <span style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--color-danger)', color: 'var(--color-danger)', borderRadius: '4px', padding: '0.15rem 0.5rem', fontWeight: 700, fontSize: '0.8rem' }}>
-                                {st.violationsCount} Alert(s)
+                              <span style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#f87171', borderRadius: '6px', padding: '0.2rem 0.6rem', fontWeight: 800, fontSize: '0.78rem' }}>
+                                🚨 {st.violationsCount} Alert(s)
                               </span>
                             ) : (
-                              <span style={{ color: 'var(--color-success)', fontSize: '0.85rem', fontWeight: 600 }}>0 Clean</span>
+                              <span style={{ color: '#34d399', fontSize: '0.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                ✓ 0 Clean
+                              </span>
                             )}
                           </td>
 
                           {/* Proctoring Status & Photo Quota */}
-                          <td style={{ padding: '0.85rem 1rem' }}>
+                          <td style={{ padding: '0.95rem 1rem' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                               <span style={{ color: getStatusColor(st.status), fontWeight: 700, fontSize: '0.82rem' }}>
                                 {st.status}
@@ -986,13 +1125,16 @@ export default function AdminProctoringDashboard() {
                           </td>
 
                           {/* Audit Action */}
-                          <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                          <td style={{ padding: '0.95rem 1rem', textAlign: 'center' }}>
                             <button 
-                              onClick={() => setSelectedSessionId(st.sessionId)}
+                              onClick={() => {
+                                const cid = activeContest?.id || contestId;
+                                navigate(`/admin/proctoring/${cid}/session/${st.sessionId}`);
+                              }}
                               className="btn btn-secondary" 
-                              style={{ padding: '0.35rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem' }}
+                              style={{ padding: '0.4rem 0.8rem', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', borderRadius: '6px', fontWeight: 600 }}
                             >
-                              <Eye size={12} /> Inspect
+                              <Eye size={13} /> Inspect
                             </button>
                           </td>
 
@@ -1475,10 +1617,29 @@ export default function AdminProctoringDashboard() {
       )}
 
       {/* Tab 3 Content: Analytics Charts */}
-      {activeTab === 'analytics' && selectedContest && (
-        <ContestAnalytics contestId={selectedContest.id} />
+      {activeTab === 'analytics' && activeContest && (
+        <motion.div 
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="glass-card" 
+          style={{ padding: '1.75rem', borderRadius: '14px', border: '1px solid var(--border-color)' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.85rem' }}>
+            <BarChart3 size={20} style={{ color: 'var(--color-primary)' }} />
+            <div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'white' }}>
+                Contest Telemetry &amp; Anti-Cheat Analytics
+              </h3>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Aggregated cross-candidate violation distributions, risk clusters, and camera timeline benchmarks
+              </span>
+            </div>
+          </div>
+          <ContestAnalytics contestId={activeContest.id} />
+        </motion.div>
       )}
 
-    </div>
+    </motion.div>
   );
 }

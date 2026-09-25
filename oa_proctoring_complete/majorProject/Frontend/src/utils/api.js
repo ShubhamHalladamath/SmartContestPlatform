@@ -21,11 +21,11 @@ api.interceptors.request.use(
   }
 );
 
-// Catch 401 Unauthorized responses to clean stale tokens
+// Catch 401 Unauthorized and 403 Forbidden responses to clean stale/expired tokens
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('user');
       window.dispatchEvent(new Event('auth-change'));
