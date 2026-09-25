@@ -105,6 +105,7 @@ export default function ContestDetail() {
   const audioStreamRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const speechRecognitionRef = useRef(null);
+  const blurStartTimeRef = useRef(null);
 
   useEffect(() => {
     fetchContestData();
@@ -847,6 +848,7 @@ export default function ContestDetail() {
     document.addEventListener('contextmenu', handleContextMenu);
     document.addEventListener('keydown', handleKeyDown);
     window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
   };
 
   const removeViolationListeners = () => {
@@ -858,14 +860,24 @@ export default function ContestDetail() {
     document.removeEventListener('contextmenu', handleContextMenu);
     document.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('blur', handleBlur);
+    window.removeEventListener('focus', handleFocus);
   };
 
   const handleVisibilityChange = async () => {
-    if (document.visibilityState === 'hidden' && proctoringSessionRef.current && isProctoringActiveRef.current) {
-      triggerWarningToast('⚠️ Tab switch / Window hide detected! Violation recorded.');
-      await logViolation('TAB_SWITCH', 'Student switched browser tab');
-      setLockReason('Tab Switch / Window Hide Detected');
-      setIsTabLocked(true);
+    if (document.visibilityState === 'hidden') {
+      blurStartTimeRef.current = Date.now();
+      if (proctoringSessionRef.current && isProctoringActiveRef.current) {
+        triggerWarningToast('⚠️ Tab switch / Window hide detected! Violation recorded.');
+        await logViolation('TAB_SWITCH', 'Student switched browser tab');
+        setLockReason('Tab Switch / Window Hide Detected');
+        setIsTabLocked(true);
+      }
+    } else if (document.visibilityState === 'visible' && blurStartTimeRef.current) {
+      const elapsedSec = Math.round((Date.now() - blurStartTimeRef.current) / 1000);
+      blurStartTimeRef.current = null;
+      if (elapsedSec >= 2 && proctoringSessionRef.current && isProctoringActiveRef.current) {
+        await logViolation('TAB_SWITCH_DURATION', `Candidate returned after ${elapsedSec}s out-of-focus`);
+      }
     }
   };
 
@@ -974,11 +986,24 @@ export default function ContestDetail() {
   };
 
   const handleBlur = async () => {
+    if (!blurStartTimeRef.current) {
+      blurStartTimeRef.current = Date.now();
+    }
     if (proctoringSessionRef.current && isProctoringActiveRef.current) {
       triggerWarningToast('⚠️ Window focus lost! Please return focus immediately.');
       await logViolation('TAB_SWITCH', 'Student lost focus on contest window');
       setLockReason('Window Focus Lost');
       setIsTabLocked(true);
+    }
+  };
+
+  const handleFocus = async () => {
+    if (blurStartTimeRef.current && proctoringSessionRef.current && isProctoringActiveRef.current) {
+      const elapsedSec = Math.round((Date.now() - blurStartTimeRef.current) / 1000);
+      blurStartTimeRef.current = null;
+      if (elapsedSec >= 2) {
+        await logViolation('TAB_SWITCH_DURATION', `Candidate returned after ${elapsedSec}s out-of-focus`);
+      }
     }
   };
 
@@ -1333,7 +1358,12 @@ export default function ContestDetail() {
           {/* Right Panel: Integrated editor */}
           <div style={{ width: '60%', display: 'flex', flexDirection: 'column', background: 'var(--bg-secondary)' }}>
             {selectedProblem && (
-              <CodeEditor problemId={selectedProblem.problemId} contestId={contestId} />
+              <CodeEditor 
+                problemId={selectedProblem.problemId} 
+                contestId={contestId} 
+                onForensicViolation={logViolation}
+                sessionId={proctoringSessionRef.current?.id || proctoringSession?.id}
+              />
             )}
           </div>
         </div>

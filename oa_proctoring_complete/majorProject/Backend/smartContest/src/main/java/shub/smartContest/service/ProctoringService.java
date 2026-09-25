@@ -520,14 +520,15 @@ public class ProctoringService {
         }
     }
 
-    // Browser/connectivity events that contribute to the final risk score.
+    // Browser/connectivity/forensic events that contribute to the final risk score.
     private static final List<String> MINOR_VIOLATION_EVENTS = List.of(
             "TAB_SWITCH", "EXIT_FULLSCREEN", "COPY_ATTEMPT", "CUT_ATTEMPT", "PASTE_ATTEMPT",
-            "SUSPICIOUS_KEY_COMBINATION", "DEVTOOLS_ATTEMPT", "CONTEXT_MENU_BLOCKED");
+            "SUSPICIOUS_KEY_COMBINATION", "DEVTOOLS_ATTEMPT", "CONTEXT_MENU_BLOCKED",
+            "TAB_SWITCH_DURATION", "KEYSTROKE_ANOMALY");
 
     /**
-     * Combines per-image AI risk scores with voice cheating flags (+50 each) and browser violations
-     * into a single comprehensive risk score for the whole session.
+     * Combines per-image AI risk scores with voice cheating flags (+50 each), code burst pastes (+20 each),
+     * keystroke cadence anomalies (+10 each), and browser violations into a single comprehensive risk score.
      */
     private double computeFinalRiskScore(List<ProctoringAnalysis> analyses, List<ProctoringEvent> events) {
         // 1. Sum up all individual image risk scores (so each image with risk score 20, 30, etc. directly adds to total risk score)
@@ -540,12 +541,18 @@ public class ProctoringService {
             }
         }
 
-        // 2. Event penalties: Voice cheating adds +50 each time
+        // 2. Event penalties: Voice cheating adds +50, Code burst paste adds +20, etc.
         double eventPenalty = 0.0;
         if (events != null) {
             for (ProctoringEvent event : events) {
                 if ("VOICE_DSA_CHEATING".equals(event.getEventType())) {
                     eventPenalty += 50.0;
+                } else if ("CODE_BURST_PASTE".equals(event.getEventType())) {
+                    eventPenalty += 20.0;
+                } else if ("TAB_SWITCH_DURATION".equals(event.getEventType())) {
+                    eventPenalty += 10.0;
+                } else if ("KEYSTROKE_ANOMALY".equals(event.getEventType())) {
+                    eventPenalty += 10.0;
                 } else if (MINOR_VIOLATION_EVENTS.contains(event.getEventType())) {
                     eventPenalty += 5.0;
                 } else if ("MOBILE_DISCONNECTED".equals(event.getEventType())) {

@@ -493,10 +493,11 @@ public class AnalyticsService {
                 .mapToDouble(ProctoringAnalysis::getRiskScore)
                 .max().orElse(0);
 
-        // Browser violations add to risk
+        // Browser & Client Forensic violations add to risk
         long browserViolations = events.stream()
                 .filter(e -> List.of("TAB_SWITCH", "EXIT_FULLSCREEN", "COPY_ATTEMPT", "CUT_ATTEMPT",
-                        "PASTE_ATTEMPT", "SUSPICIOUS_KEY_COMBINATION", "DEVTOOLS_ATTEMPT").contains(e.getEventType()))
+                        "PASTE_ATTEMPT", "SUSPICIOUS_KEY_COMBINATION", "DEVTOOLS_ATTEMPT",
+                        "CODE_BURST_PASTE", "TAB_SWITCH_DURATION", "KEYSTROKE_ANOMALY").contains(e.getEventType()))
                 .count();
 
         // Voice cheating flags

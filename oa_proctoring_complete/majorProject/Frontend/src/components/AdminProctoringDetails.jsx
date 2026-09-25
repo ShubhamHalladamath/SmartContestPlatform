@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star, BarChart3 } from 'lucide-react';
+import { ArrowLeft, ShieldAlert, ShieldCheck, Monitor, Smartphone, CheckCircle, RefreshCw, AlertTriangle, ChevronDown, ChevronUp, Trophy, Star, BarChart3, FileText, Brain } from 'lucide-react';
 import api from '../utils/api';
 import { IndividualAnalytics } from './ProctoringCharts';
+import ExplainableAiRiskMatrix from './ExplainableAiRiskMatrix';
+import ForensicAuditReportModal from './ForensicAuditReportModal';
 
 const DEVICE_LABELS = {
   LAPTOP: { label: 'Laptop Camera', icon: Monitor, color: 'var(--color-primary)' },
@@ -35,6 +37,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
   const [showAllTranscripts, setShowAllTranscripts] = useState(false);
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showAuditReport, setShowAuditReport] = useState(false);
 
   useEffect(() => {
     fetchSessionDetails();
@@ -209,7 +212,7 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
   }
 
   const violations = (detail.events || []).filter(e =>
-    ['TAB_SWITCH', 'EXIT_FULLSCREEN', 'COPY_ATTEMPT', 'CUT_ATTEMPT', 'PASTE_ATTEMPT', 'MOBILE_DISCONNECTED', 'SUSPICIOUS_KEY_COMBINATION', 'DEVTOOLS_ATTEMPT', 'CONTEXT_MENU_BLOCKED'].includes(e.eventType)
+    ['TAB_SWITCH', 'TAB_SWITCH_DURATION', 'EXIT_FULLSCREEN', 'COPY_ATTEMPT', 'CUT_ATTEMPT', 'PASTE_ATTEMPT', 'CODE_BURST_PASTE', 'KEYSTROKE_ANOMALY', 'MOBILE_DISCONNECTED', 'SUSPICIOUS_KEY_COMBINATION', 'DEVTOOLS_ATTEMPT', 'CONTEXT_MENU_BLOCKED'].includes(e.eventType)
   );
   const riskColor = RISK_LEVEL_COLORS[detail.aiStatus] || 'var(--text-secondary)';
 
@@ -246,6 +249,21 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <button 
+            className="btn btn-primary" 
+            onClick={() => setShowAuditReport(true)} 
+            style={{ 
+              display: 'inline-flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              padding: '0.4rem 0.85rem',
+              background: 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)',
+              fontWeight: 600,
+              fontSize: '0.82rem'
+            }}
+          >
+            <FileText size={14} /> Official Audit Report
+          </button>
           <button className="btn btn-secondary" onClick={retryIncompleteAnalyses} disabled={retrying} style={{ padding: '0.4rem 0.75rem' }}>
             <RefreshCw size={14} style={retrying ? { animation: 'spin 1.5s linear infinite' } : {}} />
             {retrying ? 'Retrying...' : 'Retry incomplete'}
@@ -420,6 +438,9 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
           }} />
         </div>
       </div>
+
+      {/* Feature 5: Explainable AI (XAI) Cheat Risk Decomposition Matrix */}
+      <ExplainableAiRiskMatrix detail={detail} />
 
       {/* Grid Summaries */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: '1.5rem' }}>
@@ -840,6 +861,11 @@ export default function AdminProctoringDetails({ sessionId, onBack }) {
           </div>
         )}
       </div>
+
+      {/* Feature 2: Official Forensic Proctoring Audit Report Modal */}
+      {showAuditReport && (
+        <ForensicAuditReportModal detail={detail} onClose={() => setShowAuditReport(false)} />
+      )}
 
     </div>
   );

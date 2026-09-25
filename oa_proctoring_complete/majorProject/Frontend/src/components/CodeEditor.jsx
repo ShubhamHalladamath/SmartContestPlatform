@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Editor from '@monaco-editor/react';
-import { Play, Send, CheckCircle, XCircle, Loader2, Code2, RotateCcw } from 'lucide-react';
+import { Play, Send, CheckCircle, XCircle, Loader2, Code2, RotateCcw, Activity, ShieldAlert, Zap } from 'lucide-react';
 import api from '../utils/api';
 
 const LANGUAGES = [
@@ -17,7 +17,7 @@ const DEFAULT_TEMPLATES = {
   63: `// Your code here\nconst readline = require('readline');`
 };
 
-export default function CodeEditor({ problemId, contestId }) {
+export default function CodeEditor({ problemId, contestId, onForensicViolation, sessionId }) {
   const [languageId, setLanguageId] = useState(62);
   const [sourceCode, setSourceCode] = useState(DEFAULT_TEMPLATES[62]);
   const [submitting, setSubmitting] = useState(false);
@@ -27,20 +27,90 @@ export default function CodeEditor({ problemId, contestId }) {
   const [error, setError] = useState('');
   const [selectedTestCaseIdx, setSelectedTestCaseIdx] = useState(null);
 
+  // Client-Side Keystroke & Clipboard Telemetry State
+  const [keystrokeCount, setKeystrokeCount] = useState(0);
+  const [currentWpm, setCurrentWpm] = useState(0);
+  const [cadenceStatus, setCadenceStatus] = useState('STEADY'); // 'STEADY' | 'RAPID' | 'ANOMALOUS_BURST'
+  const [burstPastesCount, setBurstPastesCount] = useState(0);
+  const [lastForensicAlert, setLastForensicAlert] = useState('');
+
+  const keystrokeTimestampsRef = useRef([]);
+  const editorRef = useRef(null);
+  const isResettingRef = useRef(false);
+  const lastAlertTimerRef = useRef(null);
+
   const currentLang = LANGUAGES.find(l => l.id === languageId) || LANGUAGES[0];
 
   const getStorageKey = (pId, lId) => `smart_contest_${contestId || 'active'}_problem_${pId}_lang_${lId}`;
+
+  // Helper to log forensic violations both to callback and backend API
+  const reportForensicViolation = (eventType, metadata) => {
+    if (onForensicViolation) {
+      try {
+        onForensicViolation(eventType, metadata);
+      } catch (err) {}
+    }
+    if (sessionId) {
+      api.post('/api/proctoring/violation', {
+        sessionId,
+        eventType,
+        metadata
+      }).catch(() => {});
+    }
+  };
+
+  // Record keydown to measure cadence and detect robotic injection
+  const recordKeystroke = () => {
+    const now = Date.now();
+    keystrokeTimestampsRef.current.push(now);
+    setKeystrokeCount(prev => prev + 1);
+
+    // Keep timestamps from the last 15 seconds
+    const cutoff = now - 15000;
+    keystrokeTimestampsRef.current = keystrokeTimestampsRef.current.filter(t => t >= cutoff);
+
+    const recentKeys = keystrokeTimestampsRef.current.length;
+    if (recentKeys >= 5) {
+      const earliest = keystrokeTimestampsRef.current[0];
+      const elapsedMinutes = Math.max((now - earliest) / 60000, 0.05);
+      // Standard 5 keystrokes per word formula
+      const calculatedWpm = Math.min(300, Math.round((recentKeys / 5) / elapsedMinutes));
+      setCurrentWpm(calculatedWpm);
+
+      if (calculatedWpm > 220 && recentKeys >= 30) {
+        setCadenceStatus('ANOMALOUS_BURST');
+        showTemporaryAlert('⚠️ Superhuman typing velocity flagged (>220 WPM)');
+        reportForensicViolation('KEYSTROKE_ANOMALY', `Superhuman typing rate detected: ${calculatedWpm} WPM across ${recentKeys} keys in ${Math.round(elapsedMinutes * 60)}s`);
+      } else if (calculatedWpm > 110) {
+        setCadenceStatus('RAPID');
+      } else {
+        setCadenceStatus('STEADY');
+      }
+    }
+  };
+
+  const showTemporaryAlert = (msg) => {
+    setLastForensicAlert(msg);
+    if (lastAlertTimerRef.current) clearTimeout(lastAlertTimerRef.current);
+    lastAlertTimerRef.current = setTimeout(() => {
+      setLastForensicAlert('');
+    }, 5000);
+  };
 
   // Load cached code or template on problem/language change
   useEffect(() => {
     if (!problemId) return;
     const key = getStorageKey(problemId, languageId);
     const cached = localStorage.getItem(key);
+    isResettingRef.current = true;
     if (cached !== null) {
       setSourceCode(cached);
     } else {
       setSourceCode(DEFAULT_TEMPLATES[languageId] || '');
     }
+    setTimeout(() => {
+      isResettingRef.current = false;
+    }, 300);
   }, [problemId, languageId, contestId]);
 
   // Clean state when problem changes
@@ -52,9 +122,48 @@ export default function CodeEditor({ problemId, contestId }) {
     setError('');
   }, [problemId]);
 
-  const handleCodeChange = (newVal) => {
+  const handleEditorDidMount = (editor) => {
+    editorRef.current = editor;
+    // Monitor key presses inside Monaco
+    editor.onKeyDown(() => {
+      recordKeystroke();
+    });
+    // Monitor direct Monaco paste command
+    editor.onDidPaste((pasteEvent) => {
+      setBurstPastesCount(prev => prev + 1);
+      showTemporaryAlert('⚠️ External paste intercepted in code editor');
+      reportForensicViolation('CODE_BURST_PASTE', `Direct editor paste executed at line ${pasteEvent.range?.startLineNumber || 1}`);
+    });
+  };
+
+  const handleCodeChange = (newVal, ev) => {
     const val = newVal ?? '';
     setSourceCode(val);
+
+    // Analyze text mutation delta for sudden external code injection
+    if (!isResettingRef.current && ev && ev.changes && ev.changes.length > 0) {
+      for (const chg of ev.changes) {
+        const text = chg.text || '';
+        // If 35+ characters appear in a single change event
+        if (text.length >= 35) {
+          const now = Date.now();
+          const recentKeys = keystrokeTimestampsRef.current.filter(t => t >= now - 2000).length;
+          // If fewer than 6 keystrokes were typed in the last 2s, this is a code burst paste!
+          if (recentKeys < 6) {
+            const lineCount = (text.match(/\n/g) || []).length + 1;
+            const snippet = text.slice(0, 45).replace(/\s+/g, ' ');
+            setBurstPastesCount(prev => prev + 1);
+            setCadenceStatus('ANOMALOUS_BURST');
+            showTemporaryAlert(`⚠️ External code burst detected (+${text.length} chars)`);
+            reportForensicViolation(
+              'CODE_BURST_PASTE',
+              `Rapid code injection: ${text.length} chars (${lineCount} lines) inserted with only ${recentKeys} keystrokes. Preview: "${snippet}..."`
+            );
+          }
+        }
+      }
+    }
+
     if (problemId) {
       const key = getStorageKey(problemId, languageId);
       try {
@@ -65,6 +174,7 @@ export default function CodeEditor({ problemId, contestId }) {
 
   const handleResetTemplate = () => {
     if (window.confirm('Reset code to standard boilerplate template? Any unsaved edits will be cleared.')) {
+      isResettingRef.current = true;
       const defaultCode = DEFAULT_TEMPLATES[languageId] || '';
       setSourceCode(defaultCode);
       if (problemId) {
@@ -73,6 +183,9 @@ export default function CodeEditor({ problemId, contestId }) {
           localStorage.setItem(key, defaultCode);
         } catch (e) {}
       }
+      setTimeout(() => {
+        isResettingRef.current = false;
+      }, 300);
     }
   };
 
@@ -174,18 +287,71 @@ export default function CodeEditor({ problemId, contestId }) {
           </button>
         </div>
 
-        <button className="btn btn-primary" onClick={handleSubmit} disabled={submitting} style={{ padding: '0.4rem 1.25rem', fontSize: '0.85rem' }}>
-          {submitting ? (
-            <>
-              <Loader2 className="spinner" size={14} style={{ animation: 'spin 1s linear infinite' }} /> Judging ({judgingStatus})
-            </>
-          ) : (
-            <>
-              <Send size={14} /> Submit Code
-            </>
-          )}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {/* Keystroke Velocity & Anomaly Forensics Bar */}
+          <div 
+            title="Real-time Client Keystroke Cadence and Clipboard Telemetry"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '0.3rem 0.65rem',
+              background: cadenceStatus === 'ANOMALOUS_BURST' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+              border: `1px solid ${cadenceStatus === 'ANOMALOUS_BURST' ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)'}`,
+              borderRadius: '4px',
+              fontSize: '0.76rem',
+              color: cadenceStatus === 'ANOMALOUS_BURST' ? '#f87171' : 'var(--text-secondary)'
+            }}
+          >
+            <Activity size={13} style={{ color: cadenceStatus === 'ANOMALOUS_BURST' ? '#f87171' : 'var(--color-primary)' }} />
+            <span>Cadence: <strong style={{ color: 'white' }}>{currentWpm} WPM</strong></span>
+            <span style={{ opacity: 0.4 }}>•</span>
+            <span>{keystrokeCount} keys</span>
+            {burstPastesCount > 0 ? (
+              <>
+                <span style={{ opacity: 0.4 }}>•</span>
+                <span style={{ color: '#f87171', fontWeight: 700 }}>🚨 {burstPastesCount} burst paste{burstPastesCount > 1 ? 's' : ''}</span>
+              </>
+            ) : (
+              <>
+                <span style={{ opacity: 0.4 }}>•</span>
+                <span style={{ color: '#34d399', fontWeight: 500 }}>🛡️ Forensics Clean</span>
+              </>
+            )}
+          </div>
+
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={submitting} style={{ padding: '0.4rem 1.25rem', fontSize: '0.85rem' }}>
+            {submitting ? (
+              <>
+                <Loader2 className="spinner" size={14} style={{ animation: 'spin 1s linear infinite' }} /> Judging ({judgingStatus})
+              </>
+            ) : (
+              <>
+                <Send size={14} /> Submit Code
+              </>
+            )}
+          </button>
+        </div>
       </div>
+
+      {/* Real-time Forensic Alert Banner */}
+      {lastForensicAlert && (
+        <div style={{
+          background: 'rgba(239, 68, 68, 0.15)',
+          borderBottom: '1px solid rgba(239, 68, 68, 0.3)',
+          color: '#fca5a5',
+          padding: '0.35rem 1rem',
+          fontSize: '0.78rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between'
+        }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <ShieldAlert size={14} style={{ color: '#ef4444' }} /> {lastForensicAlert}
+          </span>
+          <span style={{ fontSize: '0.72rem', opacity: 0.8 }}>Recorded to live invigilator timeline</span>
+        </div>
+      )}
 
       {/* Code Input Area - Monaco Editor */}
       <div style={{ flex: 1, position: 'relative', minHeight: '300px' }}>
@@ -194,6 +360,7 @@ export default function CodeEditor({ problemId, contestId }) {
           language={currentLang.monacoLang}
           theme="vs-dark"
           value={sourceCode}
+          onMount={handleEditorDidMount}
           onChange={handleCodeChange}
           loading={
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
